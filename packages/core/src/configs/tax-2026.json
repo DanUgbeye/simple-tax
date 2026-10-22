@@ -1,0 +1,32 @@
+{
+  "taxYear": 2026,
+  "regime": "Nigeria Tax Act 2025 (effective 1 Jan 2026)",
+  "currency": "NGN",
+  "verified": false,
+  "lastVerified": null,
+  "sourceUrl": "https://www.firs.gov.ng/",
+  "note": "UNVERIFIED. Confirm every figure below against FIRS before relying on any output. Set verified=true and lastVerified=YYYY-MM-DD once you have.",
+
+  "bands": [
+    { "upTo": 80000000,   "rate": 0.00, "label": "First 800,000" },
+    { "upTo": 300000000,  "rate": 0.15, "label": "Next 2,200,000" },
+    { "upTo": 1200000000, "rate": 0.18, "label": "Next 9,000,000" },
+    { "upTo": 2500000000, "rate": 0.21, "label": "Next 13,000,000" },
+    { "upTo": 5000000000, "rate": 0.23, "label": "Next 25,000,000" },
+    { "upTo": null,       "rate": 0.25, "label": "Above 50,000,000" }
+  ],
+
+  "rentRelief": {
+    "enabled": true,
+    "rateOfAnnualRent": 0.20,
+    "capKobo": 50000000,
+    "label": "Rent relief (20% of annual rent, capped at NGN 500,000)"
+  },
+
+  "statutoryDeductions": {
+    "pension": true,
+    "nhf": true,
+    "nhis": true,
+    "lifeAssurance": true
+  }
+}

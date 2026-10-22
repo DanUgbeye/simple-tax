@@ -1,0 +1,35 @@
+{
+  "name": "@simple-tax/api",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "dev": "nest start --watch",
+    "build": "nest build",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@nestjs/common": "^11",
+    "@nestjs/core": "^11",
+    "@nestjs/platform-express": "^11",
+    "@simple-tax/core": "workspace:*",
+    "@simple-tax/db": "workspace:*",
+    "@simple-tax/registry": "workspace:*",
+    "better-sqlite3": "^13.0.3",
+    "drizzle-orm": "^0.45.2",
+    "multer": "^2",
+    "pdf-to-img": "^6.2.0",
+    "reflect-metadata": "^0.2",
+    "rxjs": "^7",
+    "sharp": "^0.35.3",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11",
+    "@types/express": "^5",
+    "@types/multer": "^2",
+    "@types/node": "^20",
+    "typescript": "^5"
+  }
+}
