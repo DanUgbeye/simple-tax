@@ -26,6 +26,8 @@ Every screen, flow and component referenced here should trace back to a rule bel
 | D15 | **Editing happens in modals over the list.** Each record also has a details page (`/income/$id`, `/expenses/$id`, `/salary/$id`); there are no `/…/edit` routes. |
 | D16 | **Deletes confirm, they don't undo.** AlertDialog names the record and the consequences ("Cannot undo"), then a success toast. No 5s undo (board copy wins over the earlier undo rule). |
 | D17 | **Record actions open as a menu anchored to their trigger** (row "More", details "…"), never a centred modal. |
+| D18 | **Income is organised by income source** (salaried or freelance); every payslip, payout and expense belongs to one. See §9. |
+| D19 | **Tax is one calculation on combined income**, split across sources pro rata for display and exports. Losses never cross sources. See §9. |
 
 ---
 
@@ -317,7 +319,7 @@ Interactions are not duplicated: one shared interaction section per screen famil
 - Mobile Settings rebuilt (stacked rows: label + action, value beneath); mobile Reliefs rebuilt (compact summary strip: mono label left, two-tier figure right).
 - Icon set + `image`.
 
-**PARKED — Income Profiles model (do not implement until user reopens):** replace flat Salary/Side-income split with **income profiles** — a profile per job/source (salary OR side income), multiple concurrent; payouts and payslips record into a profile; expenditures link to profiles for per-job tracking. Affects: data model, nav (sections become profile-aware), all record screens. User will call for this under "pending items."
+**Income Profiles model — reopened 2026-11-04 as "income sources"; see §9.**
 
 **Table v2 + layout rules (latest):**
 - **Bordered table v2 (everywhere incl. modal copies + mobile lists):** container = 1px rule, radius 8, **padding 8px top/bottom only**; **16px horizontal padding lives in the head row and data rows themselves**; head separated by rule with extra space before first data row; **last row never has a bottom stroke** — the container closes the table. Mobile stacked lists use the same container (replacing the old top-rule framing).
@@ -367,3 +369,77 @@ Existing sections already cover: buttons, badges, avatars, tooltip, toast, input
 **Library layout (canonical): 8 columns** — A Actions & status · B Inputs · C Selection controls · D Data display · E Feedback & overlays · F SimpleTax components · **G Tables** (the § Table section as its own column) · **H Patterns & flows** (UploadedFiles · SummaryBand · Dialog anatomy · Overlays · Footnote). Never merge G/H back into A/F.
 
 **Rollback recovery:** file was reverted past several changes; all rebuilt and cross-call verified — salary employer/type stacking, exports mobile (chip top-right, labeled action bottom), Edit expense/payslip/relief overlays, inline-expense creation in Add relief.
+
+---
+
+## 9 · Income sources (v0.4 spec — agreed 2026-11-04, not yet designed or built)
+
+An **income source** is one stream of income the person has: a job, or a freelance business /
+side hustle. Every income record and every expense belongs to exactly one source. ("Profile" stays
+reserved for the person who unlocks the app.)
+
+### Model
+
+| Entity | Belongs to | Fields |
+|---|---|---|
+| **Income source** | profile | name, type **salaried** \| **freelance**, employer (salaried) or business name (freelance), employment type (salaried), notes, archived |
+| **Payslip** | salaried source | period, gross, PAYE, pension, NHF, NHIS, notes, files — employer comes from the source |
+| **Payout** | freelance source | date, client, description, gross, WHT, files |
+| **Expense** | any source (required) | date, description, paid to, amount, category, files; optional link to one payout of the same source |
+| **Relief** | profile (unchanged) | reliefs are personal, not per source |
+
+Expenses can sit on salaried sources, but they are **tracked, not deducted** — employees generally
+can't deduct work costs. They show in that source's net with a "Not deductible" chip and never
+enter the tax computation. Freelance expenses are deductible against their own source.
+
+### Tax rules
+
+1. **One computation.** Taxable income = salary gross (all salaried sources) + each freelance source's
+   profit − reliefs, run through one set of bands. Never tax sources separately and add the results:
+   each would restart at the 0% band and understate the tax.
+2. **Losses don't cross sources.** A freelance source's profit = its gross − its deductible expenses,
+   **floored at zero per source**. One hustle's loss offsets neither salary nor another hustle.
+   (Carrying a loss forward against the same business's later profit: later; confirm the rule with a
+   tax adviser before building it.)
+3. **Allocated tax per source.** For display and exports, total tax is split across sources in
+   proportion to each source's contribution to taxable income, labelled "share of total tax".
+   Withholding credits stay with their source (PAYE → salaried, WHT → freelance), so each source shows
+   share of tax − its own credits = its share of the balance.
+4. Expenses linked across tax years keep today's rule: deducted in the year paid, still counted
+   against their job.
+
+### Screens (to design on the board first — D12)
+
+- **Nav:** Side income + Salary merge into **Income**. Expenses stays (cross-source, filter by
+  source). Reliefs, Exports, Settings unchanged.
+- **Income (list of sources):** summary band (total gross · total costs · net) and one card/row per
+  source: name, type chip, year gross, costs, net, share of tax. "Add income source".
+- **Income source page:** header (name, type, employer/business) + actions (Edit source, Archive);
+  summary band; tabs or sections: **Payslips** (salaried) or **Payouts** (freelance), and **Expenses**.
+  Record and edit dialogs are today's, with the source preset.
+- **Add / edit source dialog:** type (salaried / freelance), name, employer or business name,
+  employment type (salaried), notes.
+- **Overview:** BY SOURCE lists real sources (name, gross, costs, net, share of tax).
+- **Expense dialog:** "Income source" select (required) above "Linked payout" (filtered to that source).
+- **Export dialog:** scope gains **Sources** (all, or pick some). A partial export lists only those
+  sources' records, their net and allocated tax, and always states the full-year total it comes from:
+  "Allocated share of ₦X total estimated tax, computed on all income for YYYY."
+
+### Migration from today's data
+
+- Each distinct employer on payslips → a salaried source (employment type from the payslips).
+- All payouts → one freelance source "Side income" the user can rename or split later
+  (move payouts between sources from the payout's actions).
+- Expenses linked to a payout → that payout's source. Unlinked expenses → "Side income".
+- Records stay encrypted; sources get their own encrypted payload (name, employer/business, notes).
+
+### API (sketch)
+
+`GET/POST /sources`, `PUT/DELETE /sources/:id` (delete only when empty; otherwise archive);
+`source_id` required on payslips, payouts and expenses; summary gains `sources[]` with gross, costs,
+net, credits and allocated tax; `POST /exports` gains `sourceIds?`.
+
+### Open
+
+- Moving records between sources (needed for the "split Side income" step).
+- Archived sources: hidden from pickers, still in past years' reports.
