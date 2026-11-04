@@ -36,6 +36,16 @@ these must be done with a script on the JSON **after quitting Lemon** (back up f
 - [ ] Decide whether to commit `simple-tax-ui.pen`; delete `simple-tax-ui.backup-2026-11-03.pen`
       once you've signed off the board.
 
+### Income sources (spec: `docs/flows-and-ui.md` §9)
+
+- [x] Board row **10 · Income sources** (top-level frame beside the board, 2026-11-04): Income list at
+      1280 / 834 / 390, freelance source page (desktop + mobile), salaried source page (desktop, with a
+      "Not deductible" expense), Add income source dialog, expense dialog with an Income source picker,
+      export dialog with an Income sources field and the full-year-total note, Overview "By income source".
+- [ ] Review row 10 in Lemon (it was finished by script while Lemon was closed, so it hasn't been
+      rendered since the last Lemon save).
+- [ ] Build it: data model, migration, API, screens (spec §9).
+
 ### Product gaps
 
 - [ ] **Flow 12 · Resolve missing amount** (chip on a record with no amount → edit with the field
