@@ -22,6 +22,8 @@ export type ProfileInput = {
   currency: string;
   passcode: string;
   hint?: string;
+  /** A code already shown to the user; generated here when omitted. */
+  recoveryCode?: string;
 };
 
 type StoredProfile = Omit<Profile, "hasHint"> & {
@@ -75,7 +77,7 @@ export function createProfile(input: ProfileInput): { profile: Profile; recovery
     currency: input.currency,
     passcode: input.passcode,
     hint: input.hint || undefined,
-    recoveryCode: generateRecoveryCode(),
+    recoveryCode: input.recoveryCode ?? generateRecoveryCode(),
   };
   const profiles = loadProfiles();
   profiles.push(stored);
