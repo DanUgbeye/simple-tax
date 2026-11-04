@@ -1,4 +1,4 @@
-import type { Income } from "@simple-tax/core";
+import type { Expense, Income } from "@simple-tax/core";
 
 /** Re-sends a payout's current values (used to attach more receipts). */
 export function incomeFields(p: Income) {
@@ -18,3 +18,29 @@ export function paginate<T>(rows: T[], page: number) {
   const current = Math.min(Math.max(1, page), pages);
   return { pages, current, rows: rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE) };
 }
+
+export type PayoutOption = { id: number; date: string; client: string; grossAmount: number; taxYear: number };
+
+/** Re-sends an expense's current values (used to attach more receipts). */
+export function expenseFields(e: Expense) {
+  return {
+    date: e.date,
+    vendor: e.vendor,
+    description: e.description ?? "",
+    amountNaira: String(e.amount / 100),
+    category: e.category,
+    ...(e.incomeId != null ? { incomeId: String(e.incomeId) } : {}),
+  };
+}
+
+export const CATEGORY_LABEL: Record<string, string> = {
+  subcontractor: "Subcontractor",
+  materials: "Materials",
+  software: "Software",
+  equipment: "Equipment",
+  travel: "Travel",
+  "internet & phone": "Internet & phone",
+  "professional fees": "Professional fees",
+  "bank charges": "Bank charges",
+  other: "Other",
+};

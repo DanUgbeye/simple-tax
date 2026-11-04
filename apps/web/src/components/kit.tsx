@@ -369,6 +369,14 @@ export function FormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
+        onOpenAutoFocus={(e) => {
+          // Start on the first field rather than the close button.
+          const first = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>("input:not([type=hidden]):not(.hidden), [role=combobox]");
+          if (first) {
+            e.preventDefault();
+            first.focus();
+          }
+        }}
         className="max-h-[calc(100dvh-2rem)] gap-3 overflow-y-auto rounded-card border-rule p-5 shadow-none sm:max-w-none"
         style={{ width: `min(${width}px, calc(100% - 2rem))` }}
       >
