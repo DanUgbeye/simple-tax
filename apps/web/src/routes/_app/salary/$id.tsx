@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { api, fileUrl } from "@/api";
+import { api } from "@/api";
 import { AppIcon } from "@/components/app-icon";
 import { BackLink, Breakdown, CURRENCY_NAMES, DetailCard, DetailFigure, InfoList, MobileActionBar } from "@/components/detail";
 import { ActionsMenu, ConfirmDelete, useMoney } from "@/components/kit";
 import { PayslipDialog } from "@/components/payslip-dialog";
-import { ReceiptsDialog, groupAttachments, receiptMeta } from "@/components/receipts";
+import { ReceiptPreview, ReceiptsDialog, groupAttachments, receiptMeta, type ReceiptGroup } from "@/components/receipts";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/format";
 import { useCurrency } from "@/lib/profile-context";
-import { payslipNet, salaryFields } from "@/lib/records";
+import { EMPLOYMENT_TYPE_LABEL, payslipNet, salaryFields } from "@/lib/records";
 
 export const Route = createFileRoute("/_app/salary/$id")({
   validateSearch: (search: Record<string, unknown>) => {
@@ -38,6 +38,7 @@ function PayslipDetails() {
   const router = useRouter();
   const navigate = useNavigate();
   const [modal, setModal] = useState<"edit" | "receipts" | "delete" | null>(null);
+  const [viewing, setViewing] = useState<ReceiptGroup | null>(null);
   const listYear = year ?? row.taxYear;
   const files = groupAttachments(attachments);
   const label = `${row.periodLabel} · ${row.employer}`;
@@ -49,7 +50,9 @@ function PayslipDetails() {
       <div className="flex items-center gap-4">
         <div className="min-w-0 flex-1 space-y-1">
           <h1 className="truncate text-title font-semibold tracking-[-0.5px] text-ink">{row.periodLabel}</h1>
-          <p className="text-body text-muted-foreground">{row.employer}</p>
+          <p className="text-body text-muted-foreground">
+            {row.employer} · {EMPLOYMENT_TYPE_LABEL[row.employmentType] ?? row.employmentType}
+          </p>
         </div>
         <Button className="hidden md:inline-flex" onClick={() => setModal("edit")}>
           <AppIcon name="pen-line" />
@@ -89,6 +92,7 @@ function PayslipDetails() {
             <InfoList
               items={[
                 ["Employer", row.employer],
+                ["Employment type", EMPLOYMENT_TYPE_LABEL[row.employmentType] ?? row.employmentType],
                 ["Period", row.periodLabel],
                 ["Record year", String(row.taxYear)],
                 ["Currency", `${currency} · ${CURRENCY_NAMES[currency] ?? currency}`],
@@ -102,19 +106,18 @@ function PayslipDetails() {
             ) : (
               <div>
                 {files.map((g) => (
-                  <a
+                  <button
+                    type="button"
                     key={g.key}
-                    href={fileUrl(g.first.filename)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-3 border-b border-rule py-3 last:border-b-0 hover:bg-wash/60"
+                    onClick={() => setViewing(g)}
+                    className="flex items-center gap-3 border-b border-rule py-3 last:border-b-0 hover:bg-wash/60 w-full text-left"
                   >
                     <span className="min-w-0 flex-1 space-y-1">
                       <span className="block truncate text-body font-medium text-ink">{g.name}</span>
                       <span className="block text-caption text-muted-foreground">{receiptMeta(g)}</span>
                     </span>
                     <AppIcon name={g.kind === "pdf" ? "file-text" : "image"} className="text-muted-foreground" />
-                  </a>
+                  </button>
                 ))}
               </div>
             )}
@@ -141,6 +144,7 @@ function PayslipDetails() {
         onDelete={() => setModal("delete")}
         onManageReceipts={() => setModal("receipts")}
       />
+      <ReceiptPreview group={viewing} onClose={() => setViewing(null)} />
       <ReceiptsDialog
         open={modal === "receipts"}
         onOpenChange={(o) => !o && setModal(null)}

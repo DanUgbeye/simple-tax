@@ -1,3 +1,4 @@
+import { resolveYear } from "@/lib/year";
 import { useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import type { Employment } from "@simple-tax/core";
@@ -29,7 +30,7 @@ import {
   useMoney,
 } from "@/components/kit";
 import { errorMessage, plural } from "@/lib/format";
-import { paginate, payslipNet, salaryFields } from "@/lib/records";
+import { EMPLOYMENT_TYPE_LABEL, paginate, payslipNet, salaryFields } from "@/lib/records";
 
 export const Route = createFileRoute("/_app/salary/")({
   validateSearch: (search: Record<string, unknown>) => {
@@ -40,7 +41,7 @@ export const Route = createFileRoute("/_app/salary/")({
   loaderDeps: ({ search: { year } }) => ({ year }),
   loader: async ({ deps }) => {
     const { years } = await api.call("listYears");
-    const taxYear = deps.year ?? years[0]!;
+    const taxYear = resolveYear(deps.year, years);
     const rows = await api.call("listSalary", { params: { year: taxYear } });
     return { years, taxYear, rows };
   },
@@ -294,7 +295,10 @@ function PayslipRow({
   const employer = (
     <button type="button" onClick={onOpen} className="flex min-w-0 flex-col items-start gap-0.5 text-left">
       <span className="max-w-full truncate font-medium text-ink hover:underline">{r.employer}</span>
-      {r.notes && <span className="max-w-full truncate text-caption text-muted-foreground">{r.notes}</span>}
+      <span className="max-w-full truncate text-caption text-muted-foreground">
+        {EMPLOYMENT_TYPE_LABEL[r.employmentType] ?? r.employmentType}
+        {r.notes ? ` · ${r.notes}` : ""}
+      </span>
     </button>
   );
   if (view === "desktop")
@@ -341,7 +345,9 @@ function PayslipRow({
           </Button>
         </ActionsMenu>
       </div>
-      <p className="text-caption text-muted-foreground">{r.employer}</p>
+      <p className="text-caption text-muted-foreground">
+        {r.employer} · {EMPLOYMENT_TYPE_LABEL[r.employmentType] ?? r.employmentType}
+      </p>
       <div className="flex items-end justify-between gap-3">
         <div className="flex flex-col gap-1 text-caption text-muted-foreground">
           <span>Gross {money(r.grossPay)}</span>

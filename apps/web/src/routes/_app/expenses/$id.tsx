@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { api, fileUrl } from "@/api";
+import { api } from "@/api";
 import { AppIcon } from "@/components/app-icon";
 import { BackLink, CURRENCY_NAMES, DetailCard, DetailFigure, InfoList, MobileActionBar } from "@/components/detail";
 import { ExpenseDialog } from "@/components/expense-dialog";
 import { ActionsMenu, ConfirmDelete, useMoney } from "@/components/kit";
-import { ReceiptsDialog, groupAttachments, receiptMeta } from "@/components/receipts";
+import { ReceiptPreview, ReceiptsDialog, groupAttachments, receiptMeta, type ReceiptGroup } from "@/components/receipts";
 import { Button } from "@/components/ui/button";
 import { DeductedChip, expenseDeleteCopy, linkLabel } from "@/lib/expense-links";
 import { errorMessage, longDate } from "@/lib/format";
@@ -39,10 +39,11 @@ function ExpenseDetails() {
   const router = useRouter();
   const navigate = useNavigate();
   const [modal, setModal] = useState<"edit" | "receipts" | "delete" | null>(null);
+  const [viewing, setViewing] = useState<ReceiptGroup | null>(null);
   const listYear = year ?? row.taxYear;
   const files = groupAttachments(attachments);
   const link = linkLabel(row, payouts);
-  const name = row.description ?? row.vendor;
+  const name = row.description;
   const kind = link.payout ? "Job cost" : "Business expense";
 
   return (
@@ -53,7 +54,8 @@ function ExpenseDetails() {
         <div className="min-w-0 flex-1 space-y-1">
           <h1 className="truncate text-title font-semibold tracking-[-0.5px] text-ink">{name}</h1>
           <p className="text-body text-muted-foreground">
-            {kind} · {row.vendor}
+            {kind}
+            {row.vendor ? ` · ${row.vendor}` : ""}
             <span className="md:hidden"> · {longDate(row.date)}</span>
           </p>
         </div>
@@ -119,7 +121,7 @@ function ExpenseDetails() {
           <DetailCard title="Record information">
             <InfoList
               items={[
-                ["Paid to", row.vendor],
+                ["Paid to", row.vendor ?? "—"],
                 ["Category", CATEGORY_LABEL[row.category] ?? row.category],
                 ["Expense date", longDate(row.date)],
                 ["Record year", String(row.taxYear)],
@@ -133,19 +135,18 @@ function ExpenseDetails() {
             ) : (
               <div>
                 {files.map((g) => (
-                  <a
+                  <button
+                    type="button"
                     key={g.key}
-                    href={fileUrl(g.first.filename)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-3 border-b border-rule py-3 last:border-b-0 hover:bg-wash/60"
+                    onClick={() => setViewing(g)}
+                    className="flex items-center gap-3 border-b border-rule py-3 last:border-b-0 hover:bg-wash/60 w-full text-left"
                   >
                     <span className="min-w-0 flex-1 space-y-1">
                       <span className="block truncate text-body font-medium text-ink">{g.name}</span>
                       <span className="block text-caption text-muted-foreground">{receiptMeta(g)}</span>
                     </span>
                     <AppIcon name={g.kind === "pdf" ? "file-text" : "image"} className="text-muted-foreground" />
-                  </a>
+                  </button>
                 ))}
               </div>
             )}
@@ -172,6 +173,7 @@ function ExpenseDetails() {
         onDelete={() => setModal("delete")}
         onManageReceipts={() => setModal("receipts")}
       />
+      <ReceiptPreview group={viewing} onClose={() => setViewing(null)} />
       <ReceiptsDialog
         open={modal === "receipts"}
         onOpenChange={(o) => !o && setModal(null)}

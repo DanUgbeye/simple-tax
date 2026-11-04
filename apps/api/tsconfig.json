@@ -16,6 +16,9 @@
     "rootDir": "src",
     "sourceMap": true,
     "incremental": true,
+    // Keep the build cache inside dist/: `nest build` deletes dist/, and a
+    // cache left outside it makes tsc think nothing changed and emit nothing.
+    "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo",
     "types": ["node", "multer"]
   },
   "include": ["src"]

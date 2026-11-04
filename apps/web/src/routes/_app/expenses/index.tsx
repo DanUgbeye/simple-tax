@@ -1,3 +1,4 @@
+import { resolveYear } from "@/lib/year";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import type { Expense } from "@simple-tax/core";
@@ -41,7 +42,7 @@ export const Route = createFileRoute("/_app/expenses/")({
   loaderDeps: ({ search }) => ({ year: search.year }),
   loader: async ({ deps }) => {
     const { years } = await api.call("listYears");
-    const taxYear = deps.year ?? years[0]!;
+    const taxYear = resolveYear(deps.year, years);
     const [rows, payouts] = await Promise.all([api.call("listExpenses", { params: { year: taxYear } }), api.call("allIncomes")]);
     return { years, taxYear, rows, payouts };
   },
@@ -96,7 +97,7 @@ function ExpensesPage() {
     return rows
       .filter(
         (r) =>
-          (!q || [r.description ?? "", r.vendor].some((s) => s.toLowerCase().includes(q))) &&
+          (!q || [r.description, r.vendor ?? ""].some((s) => s.toLowerCase().includes(q))) &&
           (filters.linked === "any" || (filters.linked === "linked") === (r.incomeId != null)) &&
           (filters.category === "all" || r.category === filters.category),
       )
@@ -114,7 +115,7 @@ function ExpensesPage() {
 
   const rowActions = (row: Expense): RowMenu => ({
     title: "Expense actions",
-    subtitle: `${row.description ?? row.vendor} · ${longDate(row.date)}`,
+    subtitle: `${row.description} · ${longDate(row.date)}`,
     actions: [
             { label: "Edit expense", icon: "pen-line", onClick: () => setModal({ kind: "edit", row: row }) },
             { label: "Manage receipts", icon: "file-text", onClick: () => setModal({ kind: "receipts", row: row }) },
@@ -232,7 +233,7 @@ function ExpensesPage() {
         <ReceiptsDialog
           open
           onOpenChange={(o) => !o && close()}
-          subtitle={`${modal.row.description ?? modal.row.vendor} · ${longDate(modal.row.date)}`}
+          subtitle={`${modal.row.description} · ${longDate(modal.row.date)}`}
           owner={{ expenseId: modal.row.id }}
           onAdd={async (files) => {
             await api.call("updateExpense", { params: { id: modal.row.id }, fields: expenseFields(modal.row) as never, files });
@@ -250,7 +251,7 @@ function ExpensesPage() {
           try {
             await api.call("deleteExpense", { params: { id: modal.row.id } });
             await router.invalidate();
-            toast.success("Expense deleted", { description: modal.row.description ?? modal.row.vendor });
+            toast.success("Expense deleted", { description: modal.row.description });
           } catch (err) {
             toast.error("Couldn’t delete expense", { description: errorMessage(err) });
           }
@@ -298,12 +299,13 @@ function ExpenseRow({
   setModal: (m: Modal) => void;
   menu: RowMenu;
 }) {
-  const name = r.description ?? r.vendor;
+  const name = r.description;
   const title = (
     <button type="button" onClick={onOpen} className="flex min-w-0 flex-col items-start gap-0.5 text-left">
       <span className="max-w-full truncate font-medium text-ink hover:underline">{name}</span>
       <span className="max-w-full truncate text-caption text-muted-foreground">
-        {r.vendor} · {CATEGORY_LABEL[r.category] ?? r.category}
+        {r.vendor ? `${r.vendor} · ` : ""}
+        {CATEGORY_LABEL[r.category] ?? r.category}
       </span>
     </button>
   );

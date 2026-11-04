@@ -60,7 +60,7 @@ export function ExpenseDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={expense ? "Edit expense" : "Record an expense"}
-      subtitle={expense ? `${expense.description ?? expense.vendor} · ${longDate(expense.date)}` : undefined}
+      subtitle={expense ? `${expense.description} · ${longDate(expense.date)}` : undefined}
       footer={
         <DialogActions
           form={formId}
@@ -92,7 +92,7 @@ export function ExpenseDialog({
             await router.invalidate();
             onOpenChange(false);
             toast.success(expense ? "Expense updated" : "Expense saved", {
-              description: `${fields.description || fields.vendor} · ${longDate(date)}`,
+              description: `${fields.description} · ${longDate(date)}`,
             });
           } catch (err) {
             toast.error("Couldn’t save expense", { description: errorMessage(err) });
@@ -107,8 +107,8 @@ export function ExpenseDialog({
         <FormField label="Description" required>
           <Input name="description" required placeholder="Domain + hosting" defaultValue={expense?.description ?? ""} />
         </FormField>
-        <FormField label="Paid to" required>
-          <Input name="vendor" required placeholder="Namecheap" defaultValue={expense?.vendor} />
+        <FormField label="Paid to" optional>
+          <Input name="vendor" placeholder="Namecheap" defaultValue={expense?.vendor ?? ""} />
         </FormField>
         <FormField label={`Amount (${symbol})`} required>
           <Input name="amountNaira" required inputMode="decimal" placeholder="18,000.00" defaultValue={expense ? expense.amount / 100 : undefined} />

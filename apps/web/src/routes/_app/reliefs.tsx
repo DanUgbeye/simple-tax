@@ -1,10 +1,11 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { getConfig, hasConfig } from "@simple-tax/core";
+import { getConfig, hasConfig, ReliefTypes, type Expense, type Relief, type ReliefType } from "@simple-tax/core";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { AppIcon } from "@/components/app-icon";
 import { PageHeader } from "@/components/page-header";
+import { PendingFiles } from "@/components/receipts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -27,7 +28,8 @@ import {
   useCurrencySymbol,
   useMoney,
 } from "@/components/kit";
-import { errorMessage, plural } from "@/lib/format";
+import { errorMessage, longDate, plural } from "@/lib/format";
+import { resolveYear } from "@/lib/year";
 
 export const Route = createFileRoute("/_app/reliefs")({
   validateSearch: (search: Record<string, unknown>) => {
@@ -38,107 +40,85 @@ export const Route = createFileRoute("/_app/reliefs")({
   loaderDeps: ({ search: { year } }) => ({ year }),
   loader: async ({ deps }) => {
     const { years } = await api.call("listYears");
-    const taxYear = deps.year ?? years[0]!;
-    const summary = await api.call("getSummary", { params: { year: taxYear } });
+    const taxYear = resolveYear(deps.year, years);
+    const [summary, expenses] = await Promise.all([api.call("getSummary", { params: { year: taxYear } }), api.call("listExpenses", { params: { year: taxYear } })]);
     const cfg = hasConfig(taxYear) ? getConfig(taxYear) : null;
-    return { years, taxYear, summary, cfg };
+    return { years, taxYear, summary, expenses, cfg };
   },
   component: ReliefsPage,
 });
 
-/** Reliefs the user enters directly (stored per year in year settings). */
-type EditableType = "rent" | "life";
-type Relief = {
-  key: string;
-  type: string;
-  detail: string;
-  amount: number;
-  editable?: { type: EditableType; entered: number };
+export const RELIEF_LABEL: Record<ReliefType, string> = {
+  rent: "Rent relief",
+  life_assurance: "Life assurance premium",
+  pension: "Pension contribution",
+  nhf: "NHF contribution",
+  nhis: "NHIS contribution",
+  mortgage_interest: "Mortgage interest",
+};
+
+const AMOUNT_LABEL: Record<ReliefType, string> = {
+  rent: "Annual rent paid",
+  life_assurance: "Premiums paid",
+  pension: "Contribution",
+  nhf: "Contribution",
+  nhis: "Contribution",
+  mortgage_interest: "Interest paid",
 };
 
 const COLUMNS = "minmax(0,1fr) minmax(0,1.2fr) 140px 150px";
 const COLUMNS_MD = "minmax(0,1fr) minmax(0,1fr) 120px 72px";
-const TYPE_LABEL: Record<EditableType, string> = { rent: "Rent relief", life: "Life assurance premium" };
+
+/** A row on the page: a stored relief, or a contribution summed from payslips (read-only). */
+type Row = { key: string; type: string; detail: string; amount: number; relief?: Relief; expense?: Expense };
 
 type Modal = { kind: "add" } | { kind: "edit"; relief: Relief } | { kind: "delete"; relief: Relief } | null;
 
 function ReliefsPage() {
-  const { years, taxYear, summary, cfg } = Route.useLoaderData();
+  const { years, taxYear, summary, expenses, cfg } = Route.useLoaderData();
   const money = useMoney();
   const router = useRouter();
   const [modal, setModal] = useState<Modal>(null);
   const close = () => setModal(null);
-  const s = summary.settings;
-  const sum = (k: "pension" | "nhf" | "nhis") => summary.salary.reduce((n, r) => n + r[k], 0);
+  const fromPayslips = (k: "pension" | "nhf" | "nhis") => summary.salary.reduce((n, r) => n + r[k], 0);
 
-  const rentRate = cfg ? `${(cfg.rentRelief.rateOfAnnualRent * 100).toFixed(0)}%` : "—";
-  const reliefs: Relief[] = [
-    ...(s.annualRent > 0
-      ? [
-          {
-            key: "rent",
-            type: "Rent relief",
-            detail: cfg ? `${rentRate} of ${money(s.annualRent)} rent · capped at ${money(cfg.rentRelief.capKobo)}` : `${money(s.annualRent)} rent · no bands for ${taxYear}`,
-            amount: summary.tax.rentRelief,
-            editable: { type: "rent" as const, entered: s.annualRent },
-          },
-        ]
-      : []),
-    ...(s.lifeAssurance > 0
-      ? [{ key: "life", type: "Life assurance premium", detail: "Qualifying · annual", amount: s.lifeAssurance, editable: { type: "life" as const, entered: s.lifeAssurance } }]
-      : []),
-    ...(sum("pension") > 0 ? [{ key: "pension", type: "Pension contribution", detail: "From payslips · employee share", amount: sum("pension") }] : []),
-    ...(sum("nhf") > 0 ? [{ key: "nhf", type: "NHF contribution", detail: "From payslips · statutory", amount: sum("nhf") }] : []),
-    ...(sum("nhis") > 0 ? [{ key: "nhis", type: "NHIS contribution", detail: "From payslips · statutory", amount: sum("nhis") }] : []),
+  const rows: Row[] = [
+    ...summary.reliefs.map((r) => {
+      const expense = expenses.find((e) => e.id === r.expenseId);
+      const rent = r.type === "rent" && cfg ? ` · ${(cfg.rentRelief.rateOfAnnualRent * 100).toFixed(0)}% applies, capped at ${money(cfg.rentRelief.capKobo)}` : "";
+      return { key: `r${r.id}`, type: RELIEF_LABEL[r.type], detail: `${r.detail || "—"}${rent}`, amount: r.amount, relief: r, expense };
+    }),
+    ...(["pension", "nhf", "nhis"] as const)
+      .filter((k) => fromPayslips(k) > 0)
+      .map((k) => ({ key: `p${k}`, type: RELIEF_LABEL[k], detail: "From payslips", amount: fromPayslips(k) })),
   ];
 
-  const save = async (next: { annualRent: number; lifeAssurance: number }, message: string) => {
-    try {
-      await api.call("saveSettings", {
-        params: { year: taxYear },
-        body: { annualRentNaira: next.annualRent / 100, lifeAssuranceNaira: next.lifeAssurance / 100 },
-      });
-      await router.invalidate();
-      toast.success(message);
-    } catch (err) {
-      toast.error("Couldn’t save relief", { description: errorMessage(err) });
-      throw err;
-    }
-  };
-
+  const menu = (r: Relief) => ({
+    title: "Relief actions",
+    subtitle: `${RELIEF_LABEL[r.type]} · ${taxYear}`,
+    actions: [
+      { label: "Edit relief", icon: "pen-line", onClick: () => setModal({ kind: "edit", relief: r }) },
+      { label: "Delete relief", icon: "trash-2", tone: "danger" as const, onClick: () => setModal({ kind: "delete", relief: r }) },
+    ],
+  });
+  const payslipLink = (
+    <Link to="/salary" search={{ year: taxYear }} className="inline-flex items-center gap-1.5 text-caption font-medium text-action hover:underline">
+      <AppIcon name="briefcase" className="size-3.5" />
+      Payslips
+    </Link>
+  );
   const addButton = (
     <Button className="flex-1 md:flex-none" onClick={() => setModal({ kind: "add" })}>
       <AppIcon name="plus" />
       Add relief
     </Button>
   );
-  const actions = (r: Relief) =>
-    r.editable ? (
-      <div className="flex items-center justify-end gap-3.5">
-        <RowAction icon="pen-line" onClick={() => setModal({ kind: "edit", relief: r })} label={`Edit ${r.type}`}>
-          Edit
-        </RowAction>
-        <RowAction icon="trash-2" tone="danger" onClick={() => setModal({ kind: "delete", relief: r })} label={`Delete ${r.type}`}>
-          Delete
-        </RowAction>
-      </div>
-    ) : (
-      <div className="flex justify-end">
-        <Link to="/salary" search={{ year: taxYear }} className="inline-flex items-center gap-1.5 text-caption font-medium text-action hover:underline">
-          <AppIcon name="briefcase" className="size-3.5" />
-          Payslips
-        </Link>
-      </div>
-    );
-
-  const reliefMenu = (r: Relief) => ({
-    title: "Relief actions",
-    subtitle: `${r.type} · ${taxYear}`,
-    actions: [
-      { label: "Edit relief", icon: "pen-line", onClick: () => setModal({ kind: "edit", relief: r }) },
-      { label: "Delete relief", icon: "trash-2", tone: "danger" as const, onClick: () => setModal({ kind: "delete", relief: r }) },
-    ],
-  });
+  const linked = (r: Row) =>
+    r.expense ? (
+      <Link to="/expenses/$id" params={{ id: String(r.expense.id) }} search={{ year: r.expense.taxYear }} className="block truncate text-caption text-action hover:underline">
+        Linked: {r.expense.description}
+      </Link>
+    ) : null;
 
   return (
     <div className="flex flex-col gap-5">
@@ -153,68 +133,88 @@ function ReliefsPage() {
         }
       />
 
-      {reliefs.length === 0 ? (
+      {rows.length === 0 ? (
         <EmptyState
           icon="shield-check"
           title={`No reliefs in ${taxYear}`}
-          body="Add rent or life assurance. Pension, NHF and NHIS from your payslips appear here automatically."
+          body="Add rent, life assurance or mortgage interest. Pension, NHF and NHIS from your payslips appear here automatically."
           action={addButton}
         />
       ) : (
         <>
           <SummaryBand
-            metrics={[{ label: "Total reliefs claimed", kobo: summary.tax.totalReliefs, hint: `${plural(reliefs.length, "relief")} · applied before tax`, tone: "action" }]}
+            metrics={[{ label: "Total reliefs claimed", kobo: summary.tax.totalReliefs, hint: `${plural(rows.length, "relief")} · applied before tax`, tone: "action" }]}
           />
           <BorderedTable>
             <TableSection show="desktop">
               <TableHead columns={COLUMNS} labels={["Type", "Detail", "Amount", <span className="block text-right">Actions</span>]} />
-              {reliefs.map((r) => (
+              {rows.map((r) => (
                 <TableRow key={r.key} columns={COLUMNS}>
                   <span className="truncate font-medium">{r.type}</span>
-                  <span className="truncate text-caption text-muted-foreground">{r.detail}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-caption text-muted-foreground">{r.detail}</span>
+                    {linked(r)}
+                  </span>
                   <span className="tabular-nums">{money(r.amount)}</span>
-                  {actions(r)}
+                  {r.relief ? (
+                    <div className="flex items-center justify-end gap-3.5">
+                      <RowAction icon="pen-line" onClick={() => setModal({ kind: "edit", relief: r.relief! })} label={`Edit ${r.type}`}>
+                        Edit
+                      </RowAction>
+                      <RowAction icon="trash-2" tone="danger" onClick={() => setModal({ kind: "delete", relief: r.relief! })} label={`Delete ${r.type}`}>
+                        Delete
+                      </RowAction>
+                    </div>
+                  ) : (
+                    <div className="flex justify-end">{payslipLink}</div>
+                  )}
                 </TableRow>
               ))}
             </TableSection>
             <TableSection show="tablet">
               <TableHead columns={COLUMNS_MD} labels={["Type", "Detail", "Amount", <span className="block text-right">Actions</span>]} />
-              {reliefs.map((r) => (
+              {rows.map((r) => (
                 <TableRow key={r.key} columns={COLUMNS_MD}>
                   <span className="truncate font-medium">{r.type}</span>
-                  <span className="truncate text-caption text-muted-foreground">{r.detail}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-caption text-muted-foreground">{r.detail}</span>
+                    {linked(r)}
+                  </span>
                   <span className="tabular-nums">{money(r.amount)}</span>
                   <div className="flex justify-end">
-                    {r.editable ? (
-                      <ActionsMenu {...reliefMenu(r)}>
+                    {r.relief ? (
+                      <ActionsMenu {...menu(r.relief)}>
                         <Button variant="outline" size="sm" aria-label={`More actions for ${r.type}`}>
                           More
                         </Button>
                       </ActionsMenu>
                     ) : (
-                      actions(r)
+                      payslipLink
                     )}
                   </div>
                 </TableRow>
               ))}
             </TableSection>
             <TableSection show="mobile">
-              {reliefs.map((r) => (
+              {rows.map((r) => (
                 <MobileRow key={r.key}>
                   <div className="flex items-center justify-between gap-3">
                     <span className="truncate text-control font-semibold text-ink">{r.type}</span>
-                    {r.editable ? (
-                      <ActionsMenu {...reliefMenu(r)}>
+                    {r.relief ? (
+                      <ActionsMenu {...menu(r.relief)}>
                         <Button variant="outline" className="w-[72px]" aria-label={`More actions for ${r.type}`}>
                           More
                         </Button>
                       </ActionsMenu>
                     ) : (
-                      actions(r)
+                      payslipLink
                     )}
                   </div>
                   <div className="flex items-end justify-between gap-3">
-                    <span className="text-caption text-muted-foreground">{r.detail}</span>
+                    <span className="min-w-0 text-caption text-muted-foreground">
+                      {r.detail}
+                      {linked(r)}
+                    </span>
                     <span className="text-control font-semibold text-ink tabular-nums">{money(r.amount)}</span>
                   </div>
                 </MobileRow>
@@ -228,118 +228,162 @@ function ReliefsPage() {
       <ReliefDialog
         open={modal?.kind === "add" || modal?.kind === "edit"}
         onOpenChange={(o) => !o && close()}
+        years={years}
         taxYear={taxYear}
-        rentNote={cfg ? `Relief is ${rentRate} of annual rent, capped at ${money(cfg.rentRelief.capKobo)}.` : `No tax bands for ${taxYear} yet; this is stored and applies once they’re added.`}
-        editing={modal?.kind === "edit" ? modal.relief.editable : undefined}
+        expenses={expenses}
+        relief={modal?.kind === "edit" ? modal.relief : undefined}
+        rentNote={cfg ? `Relief is ${(cfg.rentRelief.rateOfAnnualRent * 100).toFixed(0)}% of annual rent, capped at ${money(cfg.rentRelief.capKobo)}.` : undefined}
         onDelete={modal?.kind === "edit" ? () => setModal({ kind: "delete", relief: modal.relief }) : undefined}
-        onSave={async (type, amount) => {
-          const next = { annualRent: s.annualRent, lifeAssurance: s.lifeAssurance };
-          if (type === "rent") next.annualRent = amount;
-          else next.lifeAssurance = amount;
-          await save(next, `${TYPE_LABEL[type]} saved`);
-          close();
-        }}
       />
       <ConfirmDelete
         open={modal?.kind === "delete"}
         onOpenChange={(o) => !o && close()}
         title="Delete relief?"
-        body={modal?.kind === "delete" ? `${modal.relief.type} for ${taxYear} will be removed. Taxable income and the estimate update. Cannot undo.` : ""}
+        body={modal?.kind === "delete" ? `${RELIEF_LABEL[modal.relief.type]} for ${modal.relief.taxYear} will be removed. Any linked expense stays. Taxable income and the estimate update. Cannot undo.` : ""}
         onConfirm={async () => {
-          if (modal?.kind !== "delete" || !modal.relief.editable) return;
-          const next = { annualRent: s.annualRent, lifeAssurance: s.lifeAssurance };
-          if (modal.relief.editable.type === "rent") next.annualRent = 0;
-          else next.lifeAssurance = 0;
-          await save(next, `${modal.relief.type} deleted`).catch(() => undefined);
+          if (modal?.kind !== "delete") return;
+          try {
+            await api.call("deleteRelief", { params: { id: modal.relief.id } });
+            await router.invalidate();
+            toast.success("Relief deleted", { description: RELIEF_LABEL[modal.relief.type] });
+          } catch (err) {
+            toast.error("Couldn’t delete relief", { description: errorMessage(err) });
+          }
         }}
       />
     </div>
   );
 }
 
+const NO_LINK = "none";
+const NEW_EXPENSE = "new";
+
+/** Add relief / Edit relief (board row 08), with an optional linked expense — existing or created inline. */
 function ReliefDialog({
   open,
   onOpenChange,
+  years,
   taxYear,
+  expenses,
+  relief,
   rentNote,
-  editing,
   onDelete,
-  onSave,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  years: number[];
   taxYear: number;
-  rentNote: string;
-  editing?: { type: EditableType; entered: number };
+  expenses: Expense[];
+  relief?: Relief;
+  rentNote?: string;
   onDelete?: () => void;
-  onSave: (type: EditableType, amountKobo: number) => Promise<void>;
 }) {
+  const router = useRouter();
   const formId = useId();
   const symbol = useCurrencySymbol();
-  const [type, setType] = useState<EditableType>("rent");
+  const [type, setType] = useState<ReliefType>("rent");
+  const [year, setYear] = useState(String(taxYear));
+  const [link, setLink] = useState(NO_LINK);
+  const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
-  const current = editing?.type ?? type;
+
+  useEffect(() => {
+    if (!open) return;
+    setType(relief?.type ?? "rent");
+    setYear(String(relief?.taxYear ?? taxYear));
+    setLink(relief?.expenseId != null ? String(relief.expenseId) : NO_LINK);
+    setFiles([]);
+  }, [open, relief, taxYear]);
+
+  const yearOptions = [...new Set([Number(year), ...years])].sort((a, b) => b - a);
 
   return (
     <FormDialog
       open={open}
-      onOpenChange={(o) => {
-        if (o) setType("rent");
-        onOpenChange(o);
-      }}
-      title={editing ? "Edit relief" : "Add relief"}
-      subtitle={editing ? `${TYPE_LABEL[editing.type]} · ${taxYear}` : undefined}
-      footer={<DialogActions form={formId} busy={busy} submitLabel={editing ? "Save changes" : "Save relief"} onCancel={() => onOpenChange(false)} onDelete={onDelete} />}
+      onOpenChange={onOpenChange}
+      title={relief ? "Edit relief" : "Add relief"}
+      subtitle={relief ? `${RELIEF_LABEL[relief.type]} · ${relief.taxYear}` : undefined}
+      footer={<DialogActions form={formId} busy={busy} submitLabel={relief ? "Save changes" : "Save relief"} onCancel={() => onOpenChange(false)} onDelete={onDelete} />}
     >
       <form
         id={formId}
-        key={`${open}-${editing?.type ?? "new"}`}
+        key={`${open}-${relief?.id ?? "new"}`}
         className="flex flex-col gap-3"
         onSubmit={async (e) => {
           e.preventDefault();
-          const raw = String(new FormData(e.currentTarget).get("amount") ?? "").replace(/[,\s]/g, "");
-          const value = Number(raw);
-          if (!Number.isFinite(value) || value < 0) {
-            toast.error("Enter a valid amount");
-            return;
-          }
+          const f = new FormData(e.currentTarget);
+          const amount = String(f.get("amount") ?? "").replace(/[,\s]/g, "");
           setBusy(true);
           try {
-            await onSave(current, Math.round(value * 100));
-          } catch {
-            // toast already shown
+            let expenseId: number | null = link === NO_LINK || link === NEW_EXPENSE ? null : Number(link);
+            if (link === NEW_EXPENSE) {
+              const created = await api.call("createExpense", {
+                fields: {
+                  date: String(f.get("expenseDate")),
+                  description: String(f.get("expenseDescription")),
+                  amountNaira: String(f.get("expenseAmount") ?? "").replace(/[,\s]/g, ""),
+                  category: "other",
+                } as never,
+                files,
+              });
+              expenseId = created.id;
+            }
+            const body = { taxYear: Number(year), type, detail: String(f.get("detail") ?? ""), amountNaira: Number(amount), expenseId };
+            if (relief) await api.call("updateRelief", { params: { id: relief.id }, body });
+            else await api.call("createRelief", { body });
+            await router.invalidate();
+            onOpenChange(false);
+            toast.success(relief ? "Relief updated" : "Relief saved", { description: `${RELIEF_LABEL[type]} · ${year}` });
+          } catch (err) {
+            toast.error("Couldn’t save relief", { description: errorMessage(err) });
           } finally {
             setBusy(false);
           }
         }}
       >
-        {editing ? (
-          <FormField label="Type">
-            <Input value={TYPE_LABEL[editing.type]} readOnly className="bg-wash" />
-          </FormField>
-        ) : (
-          <SelectField
-            label="Type"
-            required
-            value={type}
-            onValueChange={(v) => setType(v as EditableType)}
-            options={[
-              { value: "rent", label: TYPE_LABEL.rent },
-              { value: "life", label: TYPE_LABEL.life },
-            ]}
-          />
-        )}
-        <FormField
-          label={current === "rent" ? `Annual rent paid (${symbol})` : `Premiums paid (${symbol})`}
+        <SelectField
+          label="Type"
           required
-          hint={current === "rent" ? rentNote : "Premiums on a qualifying life assurance policy for yourself or your spouse."}
-        >
-          <Input name="amount" required inputMode="decimal" placeholder="0.00" defaultValue={editing ? editing.entered / 100 : undefined} />
+          value={type}
+          onValueChange={(v) => setType(v as ReliefType)}
+          options={ReliefTypes.map((t) => ({ value: t, label: RELIEF_LABEL[t] }))}
+        />
+        <FormField label="Detail" required>
+          <Input name="detail" required placeholder={type === "rent" ? "Flat, Yaba · landlord receipt" : "Policy or account reference"} defaultValue={relief?.detail} />
         </FormField>
-        <FormField label="Year">
-          <Input value={String(taxYear)} readOnly className="bg-wash" />
+        <FormField label={`${AMOUNT_LABEL[type]} (${symbol})`} required hint={type === "rent" ? rentNote : undefined}>
+          <Input name="amount" required inputMode="decimal" placeholder="0.00" defaultValue={relief ? relief.amount / 100 : undefined} />
         </FormField>
-        <p className="text-caption text-muted-foreground">Pension, NHF and NHIS come from your payslips. Edit them on the Salary page.</p>
+        <SelectField label="Year" required value={year} onValueChange={setYear} options={yearOptions.map((y) => ({ value: String(y), label: String(y) }))} />
+        <SelectField
+          label="Linked to expense · Optional"
+          value={link}
+          onValueChange={setLink}
+          options={[
+            { value: NO_LINK, label: "No linked expense" },
+            ...expenses.map((x) => ({ value: String(x.id), label: `${x.description} · ${longDate(x.date)}` })),
+            { value: NEW_EXPENSE, label: "+ Create new expense" },
+          ]}
+        />
+        {link === NEW_EXPENSE && (
+          <div className="flex flex-col gap-3 rounded-card border border-rule p-3">
+            <p className="label-mono">New expense</p>
+            <FormField label="Description" required>
+              <Input name="expenseDescription" required placeholder="Rent — 2026" />
+            </FormField>
+            <div className="grid grid-cols-2 gap-3">
+              <FormField label={`Amount (${symbol})`} required>
+                <Input name="expenseAmount" required inputMode="decimal" placeholder="0.00" />
+              </FormField>
+              <FormField label="Date" required>
+                <Input name="expenseDate" type="date" required defaultValue={`${year}-01-01`} />
+              </FormField>
+            </div>
+            <PendingFiles files={files} onChange={setFiles} />
+            <p className="text-caption text-muted-foreground">Saved with the relief and linked automatically.</p>
+          </div>
+        )}
+        <p className="text-caption text-muted-foreground">Pension, NHF and NHIS on your payslips are counted already; add only what isn’t on a payslip.</p>
       </form>
     </FormDialog>
   );

@@ -21,17 +21,21 @@ export function toSessionProfile(u: UserRow) {
   return { ...toProfile(u), autoLockMinutes: u.autoLockMinutes };
 }
 
-/** Wrong passcode: tells the lock screen how many tries are left, or how long to wait. */
+/**
+ * Wrong passcode: tells the lock screen how many tries are left, or how long
+ * to wait. 403, not 401 — 401 is reserved for "no unlocked session", which
+ * the web treats as "go to the lock screen".
+ */
 class WrongPasscode extends HttpException {
   constructor(attemptsLeft: number, retryAfterMs: number) {
     super(
       {
-        statusCode: HttpStatus.UNAUTHORIZED,
+        statusCode: HttpStatus.FORBIDDEN,
         message: retryAfterMs > 0 ? "Too many attempts. Try again shortly." : "Incorrect passcode.",
         attemptsLeft,
         retryAfterMs,
       },
-      HttpStatus.UNAUTHORIZED,
+      HttpStatus.FORBIDDEN,
     );
   }
 }
@@ -116,8 +120,8 @@ export class ProfilesService {
     if (!dek) {
       const left = this.sessions.fail(u.id);
       throw new HttpException(
-        { statusCode: 401, message: "That recovery code doesn’t match this profile.", attemptsLeft: left, retryAfterMs: left === 0 ? this.sessions.cooldown(u.id) : 0 },
-        401,
+        { statusCode: 403, message: "That recovery code doesn’t match this profile.", attemptsLeft: left, retryAfterMs: left === 0 ? this.sessions.cooldown(u.id) : 0 },
+        403,
       );
     }
     await this.setPasscode(u.id, dek, newPasscode);

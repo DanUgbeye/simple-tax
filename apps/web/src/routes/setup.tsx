@@ -8,7 +8,8 @@ import { PasscodePad } from "@/components/passcode-pad";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { createProfile, generateRecoveryCode, unlock } from "@/lib/auth";
+import { createProfile, generateRecoveryCode } from "@/lib/auth";
+import { errorMessage } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/setup")({ component: Setup });
@@ -66,11 +67,17 @@ function Setup() {
   // Generated on the client so it can be shown before the profile exists.
   useEffect(() => setRecoveryCode(generateRecoveryCode()), []);
 
-  function finish() {
-    const { profile } = createProfile({ name: name.trim(), businessName: businessName.trim(), currency, passcode, hint: hint.trim(), recoveryCode });
-    if (unlock(profile.id, passcode)) {
+  const [busy, setBusy] = useState(false);
+
+  async function finish() {
+    setBusy(true);
+    try {
+      await createProfile({ name: name.trim(), businessName: businessName.trim() || undefined, currency, passcode, hint: hint.trim() || undefined, recoveryCode });
       toast.success(`Welcome, ${name.trim().split(" ")[0]}`);
-      navigate({ to: "/" });
+      await navigate({ to: "/" });
+    } catch (err) {
+      toast.error("Couldn’t create the profile", { description: errorMessage(err) });
+      setBusy(false);
     }
   }
 
@@ -183,7 +190,7 @@ function Setup() {
           className="flex flex-col gap-3.5"
           onSubmit={(e) => {
             e.preventDefault();
-            if (saved) finish();
+            if (saved && !busy) void finish();
           }}
         >
           <Heading title="Save your recovery code" sub="The only way back in without your passcode." />
@@ -219,8 +226,8 @@ function Setup() {
             <Button type="button" variant="outline" onClick={() => setStep(2)}>
               Back
             </Button>
-            <Button type="submit" className="flex-1" disabled={!saved}>
-              Finish setup
+            <Button type="submit" className="flex-1" disabled={!saved || busy}>
+              {busy ? "Securing your profile…" : "Finish setup"}
             </Button>
           </div>
         </form>

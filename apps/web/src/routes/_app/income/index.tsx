@@ -1,3 +1,4 @@
+import { resolveYear } from "@/lib/year";
 import { useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import type { IncomeWithCosts } from "@simple-tax/core";
@@ -42,7 +43,7 @@ export const Route = createFileRoute("/_app/income/")({
   loaderDeps: ({ search: { year } }) => ({ year }),
   loader: async ({ deps }) => {
     const { years } = await api.call("listYears");
-    const taxYear = deps.year ?? years[0]!;
+    const taxYear = resolveYear(deps.year, years);
     const rows = await api.call("listIncome", { params: { year: taxYear } });
     return { years, taxYear, rows };
   },

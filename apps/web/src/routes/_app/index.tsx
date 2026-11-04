@@ -1,3 +1,4 @@
+import { resolveYear } from "@/lib/year";
 import type { ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { api } from "@/api";
@@ -26,7 +27,7 @@ export const Route = createFileRoute("/_app/")({
   loaderDeps: ({ search: { year } }) => ({ year }),
   loader: async ({ deps }) => {
     const { years } = await api.call("listYears");
-    const taxYear = deps.year ?? years[0]!;
+    const taxYear = resolveYear(deps.year, years);
     const summary = await api.call("getSummary", { params: { year: taxYear } });
     return { years, taxYear, summary };
   },

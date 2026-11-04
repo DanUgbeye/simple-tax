@@ -117,8 +117,12 @@ export class ExportsService {
     const L = doc.page.margins.left;
     const W = doc.page.width - L - doc.page.margins.right;
     const bottom = () => doc.page.height - doc.page.margins.bottom;
-    const label = (t: string, x: number, y: number, w?: number, align: "left" | "right" = "left") =>
+    /** Mono caps label; leaves the cursor where it was so callers place rows explicitly. */
+    const label = (t: string, x: number, y: number, w?: number, align: "left" | "right" = "left") => {
+      const keep = doc.y;
       doc.font("mono").fontSize(7.5).fillColor(MUTED).text(t.toUpperCase(), x, y, { width: w, align, characterSpacing: 0.9, lineBreak: false });
+      doc.y = keep;
+    };
     const ensure = (h: number) => {
       if (doc.y + h > bottom()) doc.addPage();
     };

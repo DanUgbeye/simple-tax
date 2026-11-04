@@ -12,7 +12,7 @@ const ACCEPT = "image/jpeg,image/png,image/webp,application/pdf";
 const MAX_BYTES = 10 * 1024 * 1024;
 
 /** A stored file: PDFs are split into one image per page server-side. */
-export type ReceiptGroup = { key: string; name: string; kind: "pdf" | "image"; pages: number; size: number; first: Attachment; ids: number[] };
+export type ReceiptGroup = { key: string; name: string; kind: "pdf" | "image"; pages: number; size: number; first: Attachment; ids: number[]; files: Attachment[] };
 
 export function groupAttachments(list: Attachment[]): ReceiptGroup[] {
   const groups = new Map<string, ReceiptGroup>();
@@ -28,10 +28,11 @@ export function groupAttachments(list: Attachment[]): ReceiptGroup[] {
         existing.pages++;
         existing.size += a.sizeBytes;
         existing.ids.push(a.id);
+        existing.files.push(a);
         continue;
       }
     }
-    groups.set(key, { key, name: base, kind: fileKind(base), pages: 1, size: a.sizeBytes, first: a, ids: [a.id] });
+    groups.set(key, { key, name: base, kind: fileKind(base), pages: 1, size: a.sizeBytes, first: a, ids: [a.id], files: [a] });
   }
   return [...groups.values()];
 }
@@ -148,6 +149,7 @@ export function ReceiptsDialog({
 }) {
   const { items, reload } = useAttachments(owner, open);
   const [removing, setRemoving] = useState<ReceiptGroup | null>(null);
+  const [viewing, setViewing] = useState<ReceiptGroup | null>(null);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const groups = items ? groupAttachments(items) : [];
@@ -186,15 +188,9 @@ export function ReceiptsDialog({
                 meta={receiptMeta(g)}
                 actions={
                   <>
-                    <a
-                      href={fileUrl(g.first.filename)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 text-caption font-medium text-action hover:underline"
-                    >
-                      <AppIcon name="eye" className="size-3.5" />
+                    <RowAction icon="eye" onClick={() => setViewing(g)}>
                       View
-                    </a>
+                    </RowAction>
                     <RowAction icon="trash-2" tone="danger" onClick={() => setRemoving(g)}>
                       Remove
                     </RowAction>
@@ -237,6 +233,7 @@ export function ReceiptsDialog({
           {busy ? "Uploading…" : "Add receipt"}
         </button>
       </FormDialog>
+      <ReceiptPreview group={viewing} onClose={() => setViewing(null)} />
       <ConfirmDelete
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
@@ -252,5 +249,76 @@ export function ReceiptsDialog({
         }}
       />
     </>
+  );
+}
+
+/**
+ * Receipt preview (board "Image/PDF receipt preview"): one page at a time,
+ * PDFs paged. Files are decrypted by the API for this session only.
+ */
+export function ReceiptPreview({ group, onClose }: { group: ReceiptGroup | null; onClose: () => void }) {
+  const [page, setPage] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setPage(0);
+    setFailed(false);
+  }, [group]);
+  const file = group?.files[page];
+  return (
+    <FormDialog
+      open={group !== null}
+      onOpenChange={(o) => !o && onClose()}
+      title={group?.name ?? "Receipt"}
+      subtitle={group ? receiptMeta(group) : undefined}
+      width={640}
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {group && group.files.length > 1 ? (
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" disabled={page === 0} onClick={() => { setPage(page - 1); setFailed(false); }}>
+                Previous
+              </Button>
+              <span className="text-caption text-muted-foreground">
+                Page {page + 1} of {group.files.length}
+              </span>
+              <Button variant="outline" size="sm" disabled={page >= group.files.length - 1} onClick={() => { setPage(page + 1); setFailed(false); }}>
+                Next
+              </Button>
+            </div>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            {file && (
+              <Button variant="outline" asChild>
+                <a href={fileUrl(file.filename)} target="_blank" rel="noreferrer">
+                  <AppIcon name="external-link" />
+                  Open
+                </a>
+              </Button>
+            )}
+            <Button onClick={onClose}>Done</Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="flex min-h-[240px] items-center justify-center overflow-hidden rounded-card border border-rule bg-wash">
+        {file && !failed ? (
+          <img
+            key={file.filename}
+            src={fileUrl(file.filename)}
+            alt={`${group?.name} page ${page + 1}`}
+            onError={() => setFailed(true)}
+            className="max-h-[60dvh] w-auto max-w-full object-contain"
+          />
+        ) : (
+          <div className="flex flex-col items-center gap-2 p-6 text-center">
+            <AppIcon name="file-x" className="size-8 text-muted-foreground" />
+            <p className="text-body font-semibold text-ink">Can’t preview this file</p>
+            <p className="text-caption text-muted-foreground">It may be damaged, or this window was locked. Unlock and try again.</p>
+          </div>
+        )}
+      </div>
+    </FormDialog>
   );
 }

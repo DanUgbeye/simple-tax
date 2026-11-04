@@ -6,13 +6,12 @@ import { FormField } from "@/components/kit";
 import { PasscodePad } from "@/components/passcode-pad";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getHint, listProfiles, unlock, unlockWithRecovery, type Profile } from "@/lib/auth";
+import { getHint, listProfiles, recover, unlock, type Profile, type UnlockResult } from "@/lib/auth";
+import { errorMessage } from "@/lib/format";
 
 export const Route = createFileRoute("/lock")({ component: Lock });
 
 type Mode = "picker" | "passcode" | "recovery";
-const MAX_ATTEMPTS = 5;
-const COOLDOWN_SECONDS = 30;
 const SYMBOLS: Record<string, string> = { NGN: "₦", USD: "$", GBP: "£", EUR: "€" };
 const WORDS = ["zero", "one", "two", "three", "four"];
 
@@ -53,18 +52,22 @@ function Lock() {
   const [recoveryCode, setRecoveryCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
-  const [attempts, setAttempts] = useState(0);
+  const [busy, setBusy] = useState(false);
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    const list = listProfiles();
-    setProfiles(list);
-    if (list.length === 1) {
-      setSelected(list[0] ?? null);
-      setMode("passcode");
-    }
-  }, []);
+    listProfiles()
+      .then((list) => {
+        if (list.length === 0) return navigate({ to: "/setup", replace: true });
+        setProfiles(list);
+        if (list.length === 1) {
+          setSelected(list[0] ?? null);
+          setMode("passcode");
+        }
+      })
+      .catch((err) => setError(`Can’t reach SimpleTax’s local service. ${errorMessage(err)}`));
+  }, [navigate]);
 
   useEffect(() => {
     if (!lockedUntil) return;
@@ -75,37 +78,49 @@ function Lock() {
   const remaining = lockedUntil ? Math.max(0, Math.ceil((lockedUntil - now) / 1000)) : 0;
   const coolingDown = lockedUntil !== null && remaining > 0;
 
-  function submitPasscode(code: string) {
-    if (!selected || coolingDown) return;
-    if (unlock(selected.id, code)) {
-      navigate({ to: "/" });
+  /** Applies the API's verdict: unlocked, attempts left, or a cooldown. */
+  function handle(result: UnlockResult, wrongMessage: (left: number) => string) {
+    if (result.ok) {
+      void navigate({ to: "/" });
       return;
     }
-    const next = attempts + 1;
-    setPasscode("");
-    if (next >= MAX_ATTEMPTS) {
-      setAttempts(0);
+    if (result.retryAfterMs > 0) {
       setError(null);
       setNow(Date.now());
-      setLockedUntil(Date.now() + COOLDOWN_SECONDS * 1000);
+      setLockedUntil(Date.now() + result.retryAfterMs);
       return;
     }
-    setAttempts(next);
-    const left = MAX_ATTEMPTS - next;
-    setError(`Incorrect passcode. ${(WORDS[left] ?? String(left)).replace(/^./, (c) => c.toUpperCase())} ${left === 1 ? "attempt" : "attempts"} left.`);
+    setError(wrongMessage(result.attemptsLeft));
   }
 
-  function submitRecovery() {
-    if (!selected) return;
+  async function submitPasscode(code: string) {
+    if (!selected || coolingDown || busy) return;
+    setBusy(true);
+    try {
+      const result = await unlock(selected.id, code);
+      setPasscode("");
+      handle(result, (left) => `Incorrect passcode. ${(WORDS[left] ?? String(left)).replace(/^./, (c) => c.toUpperCase())} ${left === 1 ? "attempt" : "attempts"} left.`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitRecovery() {
+    if (!selected || busy) return;
     if (newPasscode.length !== 6) {
       setError("New passcode must be 6 digits.");
       return;
     }
-    if (unlockWithRecovery(selected.id, recoveryCode, newPasscode)) {
-      navigate({ to: "/" });
-      return;
+    setBusy(true);
+    try {
+      handle(await recover(selected.id, recoveryCode, newPasscode), () => "That recovery code doesn’t match this profile.");
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
     }
-    setError("That recovery code doesn’t match this profile.");
   }
 
   function backToPicker() {
@@ -116,7 +131,6 @@ function Lock() {
     setRecoveryCode("");
     setError(null);
     setHint(null);
-    setAttempts(0);
   }
 
   if (mode === "picker") {
@@ -143,7 +157,7 @@ function Lock() {
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-control font-medium text-ink">{p.name}</span>
                 <span className="block truncate text-caption text-muted-foreground">
-                  {p.businessName ?? "Personal"} · {SYMBOLS[p.currency] ?? ""} {p.currency}
+                  {p.businessName || "Personal"} · {SYMBOLS[p.currency] ?? ""} {p.currency}
                 </span>
               </span>
               <AppIcon name="chevron-right" className="text-muted-foreground" />
@@ -229,8 +243,8 @@ function Lock() {
             >
               Back
             </Button>
-            <Button type="submit" className="flex-1">
-              Reset passcode & sign in
+            <Button type="submit" className="flex-1" disabled={busy}>
+              {busy ? "Checking…" : "Reset passcode & sign in"}
             </Button>
           </div>
         </form>
@@ -260,7 +274,7 @@ function Lock() {
         </p>
       )}
       <div className="flex items-center justify-center gap-4 text-caption font-medium text-action">
-        <button type="button" className="inline-flex h-8 items-center gap-1.5 hover:underline" onClick={() => setHint(getHint(selected.id))}>
+        <button type="button" className="inline-flex h-8 items-center gap-1.5 hover:underline" onClick={() => void getHint(selected.id).then((h) => setHint(h ?? ""))}>
           <AppIcon name="key-round" className="size-3.5" />
           Show hint
         </button>

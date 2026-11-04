@@ -1,205 +1,78 @@
 /**
- * Local access control — flows F23–F28 in docs/flows-and-ui.md.
- *
- * STUB LAYER: profiles live in localStorage and passcodes are compared as
- * plain strings so every access flow is clickable today. The real
- * implementation (doc §3) moves this behind the API: `users` table, data key
- * wrapped with PBKDF2-derived keys, recovery codes, server-held sessions.
- * These signatures match that API 1:1 so the swap is mechanical.
+ * Access flows (F23–F28) against the API (docs/flows-and-ui.md §3). The API
+ * holds the unwrapped data key in memory per session; this module only
+ * keeps the session id, in memory.
  */
+import { ApiError } from "@simple-tax/registry";
+import type { Profile, SessionProfile } from "@simple-tax/core";
+import { api, API_URL } from "@/api";
+import { getSessionId, getSessionProfile, setSession } from "./session";
 
-export type Profile = {
-  id: string;
-  name: string;
-  businessName?: string;
-  currency: string;
-  hasHint: boolean;
-};
+export type { Profile, SessionProfile };
 
-export type ProfileInput = {
-  name: string;
-  businessName?: string;
-  currency: string;
-  passcode: string;
-  hint?: string;
-  /** A code already shown to the user; generated here when omitted. */
-  recoveryCode?: string;
-};
+export const listProfiles = () => api.call("listProfiles");
 
-type StoredProfile = Omit<Profile, "hasHint"> & {
-  passcode: string;
-  hint?: string;
-  recoveryCode: string;
-};
+export const getHint = async (profileId: string) => (await api.call("getHint", { params: { id: profileId } })).hint;
 
-const STORE_KEY = "simple-tax.profiles.v1";
-const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // no 0/O/1/I/L
+export async function createProfile(input: { name: string; businessName?: string; currency: string; passcode: string; hint?: string; recoveryCode: string }) {
+  const res = await api.call("createProfile", { body: input as never });
+  setSession(res.sessionId, res.profile);
+  return res.profile;
+}
 
-function loadProfiles(): StoredProfile[] {
-  if (typeof localStorage === "undefined") return [];
+export type UnlockResult = { ok: true } | { ok: false; message: string; attemptsLeft: number; retryAfterMs: number };
+
+function failure(err: unknown): UnlockResult {
+  if (err instanceof ApiError && err.status === 403) {
+    return {
+      ok: false,
+      message: err.message,
+      attemptsLeft: Number(err.body.attemptsLeft ?? 0),
+      retryAfterMs: Number(err.body.retryAfterMs ?? 0),
+    };
+  }
+  throw err;
+}
+
+export async function unlock(profileId: string, passcode: string): Promise<UnlockResult> {
   try {
-    return JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]") as StoredProfile[];
-  } catch {
-    return [];
+    const res = await api.call("unlock", { body: { profileId, passcode } });
+    setSession(res.sessionId, res.profile);
+    return { ok: true };
+  } catch (err) {
+    return failure(err);
   }
 }
 
-function saveProfiles(profiles: StoredProfile[]) {
-  localStorage.setItem(STORE_KEY, JSON.stringify(profiles));
+export async function recover(profileId: string, recoveryCode: string, newPasscode: string): Promise<UnlockResult> {
+  try {
+    const res = await api.call("recover", { body: { profileId, recoveryCode, newPasscode } });
+    setSession(res.sessionId, res.profile);
+    return { ok: true };
+  } catch (err) {
+    return failure(err);
+  }
 }
 
-function toPublic(p: StoredProfile): Profile {
-  return {
-    id: p.id,
-    name: p.name,
-    businessName: p.businessName,
-    currency: p.currency,
-    hasHint: Boolean(p.hint),
-  };
+export const isUnlocked = () => getSessionId() !== null;
+export const getSession = getSessionProfile;
+
+/** Lock now / sign out: the API drops the data key; we forget the session. */
+export async function lock() {
+  const had = getSessionId();
+  setSession(null, null);
+  if (had) {
+    await fetch(`${API_URL}/sessions/lock`, { method: "POST", headers: { "x-session-id": had } }).catch(() => {});
+  }
 }
 
-// Session lives in module memory only — a relaunch is always locked (D4).
-let activeProfileId: string | null = null;
-
-export function listProfiles(): Profile[] {
-  return loadProfiles().map(toPublic);
-}
-
-export function hasProfiles(): boolean {
-  return loadProfiles().length > 0;
-}
-
-export function createProfile(input: ProfileInput): { profile: Profile; recoveryCode: string } {
-  const stored: StoredProfile = {
-    id: crypto.randomUUID(),
-    name: input.name,
-    businessName: input.businessName || undefined,
-    currency: input.currency,
-    passcode: input.passcode,
-    hint: input.hint || undefined,
-    recoveryCode: input.recoveryCode ?? generateRecoveryCode(),
-  };
-  const profiles = loadProfiles();
-  profiles.push(stored);
-  saveProfiles(profiles);
-  return { profile: toPublic(stored), recoveryCode: stored.recoveryCode };
-}
-
-export function unlock(profileId: string, passcode: string): boolean {
-  const p = loadProfiles().find((x) => x.id === profileId);
-  if (!p || p.passcode !== passcode) return false;
-  activeProfileId = profileId;
-  return true;
-}
-
-export function unlockWithRecovery(
-  profileId: string,
-  recoveryCode: string,
-  newPasscode: string,
-): boolean {
-  const profiles = loadProfiles();
-  const p = profiles.find((x) => x.id === profileId);
-  if (!p || p.recoveryCode !== recoveryCode.trim().toUpperCase()) return false;
-  p.passcode = newPasscode;
-  saveProfiles(profiles);
-  activeProfileId = profileId;
-  return true;
-}
-
-export function getHint(profileId: string): string | null {
-  return loadProfiles().find((x) => x.id === profileId)?.hint ?? null;
-}
-
-export function getSession(): Profile | null {
-  if (!activeProfileId) return null;
-  const p = loadProfiles().find((x) => x.id === activeProfileId);
-  return p ? toPublic(p) : null;
-}
-
-export function lock(): void {
-  activeProfileId = null;
-}
-
+/** Browser-side recovery code (crypto.getRandomValues), shown before the profile exists. */
 export function generateRecoveryCode(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(25));
-  const chars = [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]);
+  const alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // no 0/O/1/I/L
+  const chars: string[] = [];
+  while (chars.length < 25) {
+    const b = crypto.getRandomValues(new Uint8Array(1))[0]!;
+    if (b < 248) chars.push(alphabet[b % alphabet.length]!); // uniform
+  }
   return [0, 5, 10, 15, 20].map((i) => chars.slice(i, i + 5).join("")).join("-");
-}
-
-// ---- profile settings (Settings screen, board row 09) ----------------------
-// Same stub caveat as above: these become API calls in the access backend.
-
-function updateStored(profileId: string, change: (p: StoredProfile) => void): boolean {
-  const profiles = loadProfiles();
-  const p = profiles.find((x) => x.id === profileId);
-  if (!p) return false;
-  change(p);
-  saveProfiles(profiles);
-  return true;
-}
-
-export function updateProfile(profileId: string, input: { name?: string; businessName?: string | null; currency?: string }): boolean {
-  return updateStored(profileId, (p) => {
-    if (input.name !== undefined) p.name = input.name;
-    if (input.businessName !== undefined) p.businessName = input.businessName || undefined;
-    if (input.currency !== undefined) p.currency = input.currency;
-  });
-}
-
-export function setHint(profileId: string, hint: string): boolean {
-  return updateStored(profileId, (p) => {
-    p.hint = hint.trim() || undefined;
-  });
-}
-
-function checkPasscode(profileId: string, passcode: string): StoredProfile | null {
-  const p = loadProfiles().find((x) => x.id === profileId);
-  return p && p.passcode === passcode ? p : null;
-}
-
-export function changePasscode(profileId: string, current: string, next: string): boolean {
-  if (!checkPasscode(profileId, current)) return false;
-  return updateStored(profileId, (p) => {
-    p.passcode = next;
-  });
-}
-
-/** Returns the recovery code only after a passcode check. */
-export function revealRecoveryCode(profileId: string, passcode: string): string | null {
-  return checkPasscode(profileId, passcode)?.recoveryCode ?? null;
-}
-
-/** Replaces the recovery code; the previous one stops working. */
-export function regenerateRecoveryCode(profileId: string, passcode: string): string | null {
-  if (!checkPasscode(profileId, passcode)) return null;
-  const code = generateRecoveryCode();
-  updateStored(profileId, (p) => {
-    p.recoveryCode = code;
-  });
-  return code;
-}
-
-export function deleteProfile(profileId: string, passcode: string): boolean {
-  if (!checkPasscode(profileId, passcode)) return false;
-  saveProfiles(loadProfiles().filter((p) => p.id !== profileId));
-  if (activeProfileId === profileId) activeProfileId = null;
-  return true;
-}
-
-/** Minutes of inactivity before locking; 0 = never. Default 10. */
-export function getAutoLockMinutes(profileId: string): number {
-  try {
-    const v = localStorage.getItem(`simple-tax.autolock.${profileId}`);
-    return v === null ? 10 : Number(v);
-  } catch {
-    return 10;
-  }
-}
-
-export function setAutoLockMinutes(profileId: string, minutes: number): void {
-  try {
-    localStorage.setItem(`simple-tax.autolock.${profileId}`, String(minutes));
-  } catch {
-    // storage unavailable: falls back to the default
-  }
 }

@@ -5,7 +5,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AppIcon } from "./app-icon";
 import { Logo, LogoMark } from "./logo";
-import { getAutoLockMinutes, lock } from "@/lib/auth";
+import { lock } from "@/lib/auth";
 import { ProfileProvider, useProfile } from "@/lib/profile-context";
 
 /**
@@ -42,8 +42,7 @@ function initials(name?: string) {
 function useSignOut() {
   const navigate = useNavigate();
   return useCallback(() => {
-    lock();
-    navigate({ to: "/lock" });
+    void lock().then(() => navigate({ to: "/lock" }));
   }, [navigate]);
 }
 
@@ -189,8 +188,7 @@ function IdleLock() {
   const profile = useProfile();
   const signOut = useSignOut();
   useEffect(() => {
-    if (!profile) return;
-    const minutes = getAutoLockMinutes(profile.id);
+    const minutes = profile?.autoLockMinutes ?? 0;
     if (!minutes) return;
     let timer = window.setTimeout(signOut, minutes * 60_000);
     const reset = () => {

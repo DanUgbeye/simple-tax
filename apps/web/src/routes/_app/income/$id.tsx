@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { createFileRoute, Link, notFound, useNavigate, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { api, fileUrl } from "@/api";
+import { api } from "@/api";
 import { AppIcon } from "@/components/app-icon";
 import { PayoutDialog } from "@/components/payout-dialog";
-import { ReceiptsDialog, groupAttachments, receiptMeta } from "@/components/receipts";
+import { ReceiptPreview, ReceiptsDialog, groupAttachments, receiptMeta, type ReceiptGroup } from "@/components/receipts";
 import { Button } from "@/components/ui/button";
 import { ActionsMenu, ConfirmDelete, useMoney } from "@/components/kit";
 import { errorMessage, longDate, plural } from "@/lib/format";
@@ -40,6 +40,7 @@ function PayoutDetails() {
   const router = useRouter();
   const navigate = useNavigate();
   const [modal, setModal] = useState<"edit" | "receipts" | "delete" | null>(null);
+  const [viewing, setViewing] = useState<ReceiptGroup | null>(null);
   const listYear = year ?? row.taxYear;
   const files = groupAttachments(attachments);
   const addExpense = () => navigate({ to: "/expenses", search: { year: row.taxYear, link: row.id } });
@@ -109,10 +110,10 @@ function PayoutDetails() {
                     className="flex items-center gap-3 border-b border-rule py-3 last:border-b-0 hover:bg-wash/60"
                   >
                     <span className="min-w-0 flex-1 space-y-1">
-                      <span className="block truncate text-body font-medium text-ink">{e.description ?? e.vendor}</span>
+                      <span className="block truncate text-body font-medium text-ink">{e.description}</span>
                       <span className="block text-caption text-muted-foreground">
                         {longDate(e.date)}
-                        {row.crossYearExpenseIds.includes(e.id) ? ` · Deducted in ${e.taxYear}` : ` · ${e.vendor}`}
+                        {row.crossYearExpenseIds.includes(e.id) ? ` · Deducted in ${e.taxYear}` : e.vendor ? ` · ${e.vendor}` : ""}
                       </span>
                     </span>
                     <span className="text-body font-medium text-ink tabular-nums">{money(e.amount)}</span>
@@ -142,19 +143,18 @@ function PayoutDetails() {
             ) : (
               <div>
                 {files.map((g) => (
-                  <a
+                  <button
+                    type="button"
                     key={g.key}
-                    href={fileUrl(g.first.filename)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex items-center gap-3 border-b border-rule py-3 last:border-b-0 hover:bg-wash/60"
+                    onClick={() => setViewing(g)}
+                    className="flex items-center gap-3 border-b border-rule py-3 last:border-b-0 hover:bg-wash/60 w-full text-left"
                   >
                     <span className="min-w-0 flex-1 space-y-1">
                       <span className="block truncate text-body font-medium text-ink">{g.name}</span>
                       <span className="block text-caption text-muted-foreground">{receiptMeta(g)}</span>
                     </span>
                     <AppIcon name={g.kind === "pdf" ? "file-text" : "image"} className="text-muted-foreground" />
-                  </a>
+                  </button>
                 ))}
               </div>
             )}
@@ -180,6 +180,7 @@ function PayoutDetails() {
         onDelete={() => setModal("delete")}
         onManageReceipts={() => setModal("receipts")}
       />
+      <ReceiptPreview group={viewing} onClose={() => setViewing(null)} />
       <ReceiptsDialog
         open={modal === "receipts"}
         onOpenChange={(o) => !o && setModal(null)}

@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
+import type { ExportRecord, YearSummary } from "@simple-tax/core";
 import { toast } from "sonner";
-import { api } from "@/api";
+import { api, exportFileUrl } from "@/api";
 import { AppIcon } from "@/components/app-icon";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -16,15 +17,19 @@ import {
   MobileRow,
   Pagination,
   RowAction,
-  SelectField,
+  SearchField,
   TableHead,
   TableRow,
   TableSection,
   YearSelect,
+  formatBytes,
+  useMoney,
 } from "@/components/kit";
-import { getSession } from "@/lib/auth";
-import { longDate } from "@/lib/format";
+import { errorMessage, localDateTime } from "@/lib/format";
 import { paginate } from "@/lib/records";
+import { useProfile } from "@/lib/profile-context";
+import { resolveYear } from "@/lib/year";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/exports")({
   validateSearch: (search: Record<string, unknown>) => {
@@ -34,51 +39,86 @@ export const Route = createFileRoute("/_app/exports")({
   },
   loaderDeps: ({ search: { year } }) => ({ year }),
   loader: async ({ deps }) => {
-    const { years } = await api.call("listYears");
-    return { years, taxYear: deps.year ?? years[0]! };
+    const [{ years }, history] = await Promise.all([api.call("listYears"), api.call("listExports")]);
+    return { years, taxYear: resolveYear(deps.year, years), history };
   },
   component: ExportsPage,
 });
 
-/**
- * Export history lives on this device only (board: "Stays on this device").
- * Reports are produced by the print view, so every entry can be reopened.
- */
-type ExportEntry = { id: string; createdAt: string; year: number; receipts: boolean };
+const COLUMNS = "170px minmax(0,1fr) 90px 64px 130px 170px";
+const COLUMNS_MD = "130px minmax(0,1fr) 80px 120px 110px";
 
-const storeKey = () => `simple-tax.exports.v1.${getSession()?.id ?? "anon"}`;
+const when = localDateTime;
+const scope = (e: ExportRecord) => (e.includeReceipts ? "Full report" : "Report without receipts");
+const yearsLabel = (e: ExportRecord) => (e.years.length > 3 ? `${e.years[0]}–${e.years.at(-1)}` : e.years.join(", "));
 
-function loadHistory(): ExportEntry[] {
-  try {
-    return JSON.parse(localStorage.getItem(storeKey()) ?? "[]") as ExportEntry[];
-  } catch {
-    return [];
-  }
+function StatusChip({ e }: { e: ExportRecord }) {
+  const map = {
+    generating: { icon: "loader-circle", label: "Generating", cls: "border border-rule bg-wash text-muted-foreground", spin: true },
+    ready: { icon: "circle-check", label: "Ready", cls: "bg-action-tint text-action", spin: false },
+    failed: { icon: "circle-alert", label: "Failed", cls: "bg-danger-tint text-danger", spin: false },
+  }[e.status];
+  return (
+    <span className={cn("inline-flex w-fit items-center gap-1.5 rounded-md px-2.5 py-1 text-caption font-medium", map.cls)} title={e.error ?? undefined}>
+      <AppIcon name={map.icon} className={cn("size-[13px]", map.spin && "animate-spin")} />
+      {map.label}
+    </span>
+  );
 }
-
-function saveHistory(list: ExportEntry[]) {
-  try {
-    localStorage.setItem(storeKey(), JSON.stringify(list));
-  } catch {
-    // storage unavailable: history just won't persist
-  }
-}
-
-const COLUMNS = "170px minmax(0,1fr) 80px 80px 120px 150px";
-const COLUMNS_MD = "130px minmax(0,1fr) 64px 110px 120px";
 
 function ExportsPage() {
-  const { years, taxYear } = Route.useLoaderData();
-  const navigate = useNavigate();
-  const [history, setHistory] = useState<ExportEntry[]>([]);
+  const { years, taxYear, history } = Route.useLoaderData();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [removing, setRemoving] = useState<ExportEntry | null>(null);
+  const [preview, setPreview] = useState<{ years: number[]; includeReceipts: boolean } | null>(null);
+  const [removing, setRemoving] = useState<ExportRecord | null>(null);
+  const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
-  useEffect(() => setHistory(loadHistory()), []);
 
-  const sorted = [...history].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const paged = paginate(sorted, page);
-  const openReport = (e: Pick<ExportEntry, "year" | "receipts">) => navigate({ to: "/report", search: { year: e.year, receipts: e.receipts } });
+  // While anything is generating, poll until it settles, then tell the user.
+  const anyGenerating = history.some((e) => e.status === "generating");
+  useEffect(() => {
+    if (!anyGenerating) return;
+    const t = window.setInterval(() => void router.invalidate(), 1500);
+    return () => window.clearInterval(t);
+  }, [anyGenerating, router]);
+  const [watching, setWatching] = useState<number[]>([]);
+  useEffect(() => {
+    for (const id of watching) {
+      const e = history.find((x) => x.id === id);
+      if (!e || e.status === "generating") continue;
+      setWatching((w) => w.filter((x) => x !== id));
+      if (e.status === "ready") toast.success("Report ready", { description: `${scope(e)} · ${yearsLabel(e)}`, action: { label: "Download", onClick: () => window.open(exportFileUrl(e.id), "_blank") } });
+      else toast.error("Export failed", { description: e.error ?? "Try again." });
+    }
+  }, [history, watching]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return history.filter((e) => !q || `${scope(e)} ${e.years.join(" ")} ${e.status}`.toLowerCase().includes(q));
+  }, [history, query]);
+  const paged = paginate(visible, page);
+
+  const generate = async (years: number[], includeReceipts: boolean) => {
+    try {
+      const e = await api.call("createExport", { body: { years, includeReceipts } });
+      setWatching((w) => [...w, e.id]);
+      setPreview(null);
+      await router.invalidate();
+      toast("Generating report", { description: `${includeReceipts ? "Full report" : "Report without receipts"} · ${years.join(", ")}` });
+    } catch (err) {
+      toast.error("Couldn’t start the export", { description: errorMessage(err) });
+    }
+  };
+  const retry = async (e: ExportRecord) => {
+    try {
+      await api.call("retryExport", { params: { id: e.id } });
+      setWatching((w) => [...w, e.id]);
+      await router.invalidate();
+    } catch (err) {
+      toast.error("Couldn’t retry", { description: errorMessage(err) });
+    }
+  };
 
   const exportButton = (
     <Button className="flex-1 md:flex-none" onClick={() => setOpen(true)}>
@@ -86,13 +126,25 @@ function ExportsPage() {
       Export report
     </Button>
   );
-  const when = (iso: string) => `${longDate(iso.slice(0, 10))} · ${iso.slice(11, 16)}`;
-  const scope = (e: ExportEntry) => (e.receipts ? "Full report" : "Report without receipts");
-  const ready = (
-    <span className="inline-flex items-center gap-1.5 rounded-md bg-action-tint px-2.5 py-1 text-caption font-medium text-action">
-      <AppIcon name="circle-check" className="size-[13px]" />
-      Ready
-    </span>
+  const actions = (e: ExportRecord) => (
+    <div className="flex items-center justify-end gap-3.5">
+      {e.status === "ready" && (
+        <a href={exportFileUrl(e.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-caption font-medium text-action hover:underline">
+          <AppIcon name="download" className="size-3.5" />
+          Download
+        </a>
+      )}
+      {e.status === "failed" && (
+        <RowAction icon="refresh-cw" onClick={() => void retry(e)}>
+          Retry
+        </RowAction>
+      )}
+      {e.status !== "generating" && (
+        <RowAction icon="trash-2" tone="danger" onClick={() => setRemoving(e)} label={`Delete export from ${when(e.createdAt)}`}>
+          Delete
+        </RowAction>
+      )}
+    </div>
   );
 
   return (
@@ -112,15 +164,24 @@ function ExportsPage() {
         <EmptyState
           icon="download"
           title="No exports yet"
-          body="Export a year’s income, expenses, tax estimate and receipts as a PDF you can keep or share with your accountant."
+          body="Export a year’s income, expenses, reliefs, tax estimate and receipts as a PDF you can keep or share with your accountant."
           action={exportButton}
         />
       ) : (
         <>
+          <SearchField
+            label="Search reports"
+            placeholder="Search by year, scope or status"
+            value={query}
+            onChange={(v) => {
+              setQuery(v);
+              setPage(1);
+            }}
+          />
           <div className="flex items-end justify-between gap-3">
             <p className="flex items-end gap-2">
               <span className="label-mono">Export history</span>
-              <span className="text-caption text-muted-foreground">/ {history.length}</span>
+              <span className="text-caption text-muted-foreground">/ {visible.length}</span>
             </p>
             <span className="text-caption text-muted-foreground">Newest first</span>
           </div>
@@ -130,18 +191,14 @@ function ExportsPage() {
               {paged.rows.map((e) => (
                 <TableRow key={e.id} columns={COLUMNS}>
                   <span className="text-caption text-muted-foreground">{when(e.createdAt)}</span>
-                  <span className="truncate font-medium">{scope(e)}</span>
-                  <span>{e.year}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{scope(e)}</span>
+                    <span className="block text-caption text-muted-foreground">{e.status === "generating" ? "Preparing…" : e.sizeBytes ? formatBytes(e.sizeBytes) : "—"}</span>
+                  </span>
+                  <span>{yearsLabel(e)}</span>
                   <span>PDF</span>
-                  {ready}
-                  <div className="flex items-center justify-end gap-3.5">
-                    <RowAction icon="external-link" onClick={() => openReport(e)} label={`Open ${scope(e)} ${e.year}`}>
-                      Open
-                    </RowAction>
-                    <RowAction icon="trash-2" tone="danger" onClick={() => setRemoving(e)} label={`Delete export from ${when(e.createdAt)}`}>
-                      Delete
-                    </RowAction>
-                  </div>
+                  <StatusChip e={e} />
+                  {actions(e)}
                 </TableRow>
               ))}
             </TableSection>
@@ -151,13 +208,9 @@ function ExportsPage() {
                 <TableRow key={e.id} columns={COLUMNS_MD}>
                   <span className="text-caption text-muted-foreground">{when(e.createdAt)}</span>
                   <span className="truncate font-medium">{scope(e)}</span>
-                  <span>{e.year}</span>
-                  {ready}
-                  <div className="flex justify-end">
-                    <RowAction icon="external-link" onClick={() => openReport(e)}>
-                      Open
-                    </RowAction>
-                  </div>
+                  <span>{yearsLabel(e)}</span>
+                  <StatusChip e={e} />
+                  {actions(e)}
                 </TableRow>
               ))}
             </TableSection>
@@ -166,19 +219,33 @@ function ExportsPage() {
                 <MobileRow key={e.id}>
                   <div className="flex items-center justify-between gap-3">
                     <span className="truncate text-control font-semibold text-ink">
-                      {scope(e)} · {e.year}
+                      {scope(e)} · {yearsLabel(e)}
                     </span>
-                    {ready}
+                    <StatusChip e={e} />
                   </div>
-                  <p className="text-caption text-muted-foreground">{when(e.createdAt)} · PDF</p>
-                  <div className="flex gap-2">
-                    <Button variant="outline" className="flex-1" onClick={() => openReport(e)}>
-                      Open
-                    </Button>
-                    <Button variant="outline" className="text-danger hover:text-danger" onClick={() => setRemoving(e)} aria-label="Delete export">
-                      <AppIcon name="trash-2" />
-                    </Button>
-                  </div>
+                  <p className="text-caption text-muted-foreground">
+                    {when(e.createdAt)} · PDF{e.sizeBytes ? ` · ${formatBytes(e.sizeBytes)}` : ""}
+                  </p>
+                  {e.status !== "generating" && (
+                    <div className="flex gap-2">
+                      {e.status === "ready" ? (
+                        <Button variant="outline" className="flex-1" asChild>
+                          <a href={exportFileUrl(e.id)} target="_blank" rel="noreferrer">
+                            <AppIcon name="download" />
+                            Download
+                          </a>
+                        </Button>
+                      ) : (
+                        <Button variant="outline" className="flex-1" onClick={() => void retry(e)}>
+                          <AppIcon name="refresh-cw" />
+                          Retry
+                        </Button>
+                      )}
+                      <Button variant="outline" className="text-danger hover:text-danger" onClick={() => setRemoving(e)} aria-label="Delete export">
+                        <AppIcon name="trash-2" />
+                      </Button>
+                    </div>
+                  )}
                 </MobileRow>
               ))}
             </TableSection>
@@ -186,33 +253,41 @@ function ExportsPage() {
           <Pagination page={paged.current} pages={paged.pages} onPage={setPage} />
         </>
       )}
-      <Footnote lead="Stays on this device.">Reports never leave this machine. Reopen any export from its history row.</Footnote>
+      <Footnote lead="Stays on this device.">Reports never leave this machine. Re-download any export from its history row.</Footnote>
 
       <ExportDialog
         open={open}
         onOpenChange={setOpen}
         years={years}
         taxYear={taxYear}
-        onExport={(year, receipts) => {
-          const entry: ExportEntry = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), year, receipts };
-          const next = [entry, ...loadHistory()];
-          saveHistory(next);
-          setHistory(next);
+        onPreview={(ys, includeReceipts) => {
           setOpen(false);
-          openReport(entry);
+          setPreview({ years: ys, includeReceipts });
         }}
+      />
+      <PreviewDialog
+        value={preview}
+        onClose={() => setPreview(null)}
+        onEdit={() => {
+          setPreview(null);
+          setOpen(true);
+        }}
+        onGenerate={generate}
       />
       <ConfirmDelete
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
         title="Delete saved export?"
-        body={removing ? `The ${removing.year} export from ${when(removing.createdAt)} will be removed from this list. Your records are not affected.` : ""}
-        onConfirm={() => {
+        body={removing ? `The ${scope(removing).toLowerCase()} for ${yearsLabel(removing)} from ${when(removing.createdAt)} will be deleted from this device. Your records are not affected.` : ""}
+        onConfirm={async () => {
           if (!removing) return;
-          const next = loadHistory().filter((e) => e.id !== removing.id);
-          saveHistory(next);
-          setHistory(next);
-          toast.success("Export removed");
+          try {
+            await api.call("deleteExport", { params: { id: removing.id } });
+            await router.invalidate();
+            toast.success("Export deleted");
+          } catch (err) {
+            toast.error("Couldn’t delete export", { description: errorMessage(err) });
+          }
         }}
       />
     </div>
@@ -224,54 +299,81 @@ function ExportDialog({
   onOpenChange,
   years,
   taxYear,
-  onExport,
+  onPreview,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   years: number[];
   taxYear: number;
-  onExport: (year: number, receipts: boolean) => void;
+  onPreview: (years: number[], includeReceipts: boolean) => void;
 }) {
-  const [scope, setScope] = useState<"current" | "other">("current");
-  const [other, setOther] = useState(String(years.find((y) => y !== taxYear) ?? taxYear));
+  const [scope, setScope] = useState<"current" | "selected" | "all">("current");
+  const [picked, setPicked] = useState<number[]>([taxYear]);
   const [receipts, setReceipts] = useState(true);
-  const year = scope === "current" ? taxYear : Number(other);
+  useEffect(() => {
+    if (open) setPicked((p) => (p.length ? p : [taxYear]));
+  }, [open, taxYear]);
+  const chosen = scope === "current" ? [taxYear] : scope === "all" ? years : picked;
 
   return (
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
       title="Export report"
-      subtitle="Choose which tax year to include"
+      subtitle="Choose which tax years to include"
       width={400}
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="outline" className="px-3" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button className="px-3.5" onClick={() => onExport(year, receipts)}>
-            <AppIcon name="download" />
+          <Button className="px-3.5" disabled={chosen.length === 0} onClick={() => onPreview([...chosen].sort((a, b) => a - b), receipts)}>
+            <AppIcon name="eye" />
             Preview report
           </Button>
         </div>
       }
     >
-      <p className="text-caption text-muted-foreground">PDF · income, expenses, salary, reliefs and the tax estimate for the year. Generated on this device.</p>
+      <p className="text-caption text-muted-foreground">PDF · income, expenses, salary, reliefs and the tax estimate. Generated and stored encrypted on this device.</p>
       <div className="flex flex-col">
         <p className="text-caption font-medium text-ink">Report scope</p>
-        <RadioGroup value={scope} onValueChange={(v) => setScope(v as "current" | "other")} className="gap-0">
-          <label className="flex h-10 items-center gap-2.5 text-control text-ink pointer-coarse:h-11">
-            <RadioGroupItem value="current" />
-            Current year · {taxYear}
-          </label>
-          <label className="flex h-10 items-center gap-2.5 text-control text-ink pointer-coarse:h-11">
-            <RadioGroupItem value="other" disabled={years.length < 2} />
-            Another year
-          </label>
+        <RadioGroup value={scope} onValueChange={(v) => setScope(v as typeof scope)} className="gap-0">
+          {[
+            ["current", `Current year · ${taxYear}`],
+            ["selected", "Selected years"],
+            ["all", `All recorded years · ${years.length}`],
+          ].map(([v, label]) => (
+            <label key={v} className="flex h-10 items-center gap-2.5 text-control text-ink pointer-coarse:h-11">
+              <RadioGroupItem value={v!} />
+              {label}
+            </label>
+          ))}
         </RadioGroup>
       </div>
-      {scope === "other" && (
-        <SelectField label="Year" required value={other} onValueChange={setOther} options={years.map((y) => ({ value: String(y), label: String(y) }))} />
+      {scope === "selected" && (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-caption font-medium text-ink">Years *</p>
+          <div className="flex flex-wrap gap-2">
+            {years.map((y) => {
+              const on = picked.includes(y);
+              return (
+                <button
+                  key={y}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setPicked((p) => (on ? p.filter((x) => x !== y) : [...p, y]))}
+                  className={cn("flex h-9 items-center gap-1.5 rounded-md border px-3 text-control font-medium pointer-coarse:h-11", on ? "border-action bg-action-tint text-action" : "border-rule text-ink hover:bg-wash")}
+                >
+                  {on && <AppIcon name="check" className="size-3.5" />}
+                  {y}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-caption text-muted-foreground">
+            {picked.length} of {years.length} selected
+          </p>
+        </div>
       )}
       <div className="flex flex-col gap-1">
         <label className="flex h-10 items-center gap-2.5 text-control text-ink pointer-coarse:h-11">
@@ -280,6 +382,108 @@ function ExportDialog({
         </label>
         <p className="text-caption text-muted-foreground">Adds every attached receipt and payslip image after the figures.</p>
       </div>
+    </FormDialog>
+  );
+}
+
+/** Board "Export preview": the first page's headline figures before generating. */
+function PreviewDialog({
+  value,
+  onClose,
+  onEdit,
+  onGenerate,
+}: {
+  value: { years: number[]; includeReceipts: boolean } | null;
+  onClose: () => void;
+  onEdit: () => void;
+  onGenerate: (years: number[], includeReceipts: boolean) => Promise<void>;
+}) {
+  const profile = useProfile();
+  const money = useMoney();
+  const [summaries, setSummaries] = useState<YearSummary[] | null>(null);
+  const [page, setPage] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!value) return;
+    setSummaries(null);
+    setPage(0);
+    void Promise.all(value.years.map((year) => api.call("getSummary", { params: { year } }))).then(setSummaries, () => setSummaries([]));
+  }, [value]);
+  const s = summaries?.[page];
+  const unverified = summaries?.some((x) => !x.tax.verified && !x.tax.configMissing);
+
+  return (
+    <FormDialog
+      open={value !== null}
+      onOpenChange={(o) => !o && onClose()}
+      title="Export preview"
+      subtitle={value ? `${value.includeReceipts ? "Full report" : "Report without receipts"} · ${value.years.join(", ")}` : undefined}
+      width={440}
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" className="px-3" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            className="px-3.5"
+            disabled={busy || !value}
+            onClick={async () => {
+              if (!value) return;
+              setBusy(true);
+              await onGenerate(value.years, value.includeReceipts);
+              setBusy(false);
+            }}
+          >
+            <AppIcon name="download" />
+            Generate PDF
+          </Button>
+        </div>
+      }
+    >
+      <div className="rounded-card border border-rule p-4 shadow-[0_1px_0_rgba(0,0,0,0.02)]">
+        {!s ? (
+          <p className="py-8 text-center text-caption text-muted-foreground">{summaries ? "Nothing to preview." : "Preparing preview…"}</p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <p className="label-mono">SimpleTax / {s.taxYear}</p>
+            <div>
+              <p className="text-body font-semibold text-ink">{profile?.name}</p>
+              {profile?.businessName && <p className="text-caption text-muted-foreground">{profile.businessName}</p>}
+            </div>
+            <div className="h-0.5 bg-ink" />
+            {[
+              ["Income", s.tax.totalIncome],
+              ["Est. tax", s.tax.configMissing ? null : s.tax.taxDue],
+              ["Net kept", s.tax.configMissing ? null : s.tax.totalIncome - s.tax.taxDue],
+            ].map(([k, v]) => (
+              <div key={k as string} className="flex justify-between text-caption">
+                <span className="text-muted-foreground">{k}</span>
+                <span className="font-medium text-ink tabular-nums">{v === null ? "Unavailable" : money(v as number)}</span>
+              </div>
+            ))}
+            <p className="text-caption text-muted-foreground">
+              {s.incomes.length} payouts · {s.expenses.length} expenses · {s.salary.length} payslips · {s.reliefs.length} reliefs
+            </p>
+          </div>
+        )}
+      </div>
+      {summaries && summaries.length > 1 && (
+        <div className="flex items-center justify-between text-caption">
+          <Button variant="ghost" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>
+            Previous
+          </Button>
+          <span className="text-muted-foreground">
+            Year {page + 1} of {summaries.length}
+          </span>
+          <Button variant="ghost" size="sm" disabled={page >= summaries.length - 1} onClick={() => setPage(page + 1)}>
+            Next
+          </Button>
+        </div>
+      )}
+      <Button variant="outline" onClick={onEdit}>
+        Edit scope and sections
+      </Button>
+      {unverified && <p className="text-caption text-warning">Estimates · Tax bands not yet verified. Verify figures before filing.</p>}
     </FormDialog>
   );
 }

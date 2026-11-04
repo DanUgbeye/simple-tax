@@ -33,3 +33,10 @@ export function formFields(form: HTMLFormElement, amountFields: string[] = []) {
   }
   return fields;
 }
+
+/** A stored UTC timestamp, shown in local time: "04 Nov 2026 · 17:34". */
+export function localDateTime(iso: string) {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()} · ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}

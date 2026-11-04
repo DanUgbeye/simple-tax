@@ -15,7 +15,6 @@ import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppExportsRouteImport } from './routes/_app/exports'
 import { Route as AppReliefsRouteImport } from './routes/_app/reliefs'
-import { Route as AppReportRouteImport } from './routes/_app/report'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppExpensesIndexRouteImport } from './routes/_app/expenses/index'
 import { Route as AppExpensesIdRouteImport } from './routes/_app/expenses/$id'
@@ -51,11 +50,6 @@ const AppExportsRoute = AppExportsRouteImport.update({
 const AppReliefsRoute = AppReliefsRouteImport.update({
   id: '/reliefs',
   path: '/reliefs',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppReportRoute = AppReportRouteImport.update({
-  id: '/report',
-  path: '/report',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
@@ -100,7 +94,6 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/exports': typeof AppExportsRoute
   '/reliefs': typeof AppReliefsRoute
-  '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/expenses/$id': typeof AppExpensesIdRoute
   '/income/$id': typeof AppIncomeIdRoute
@@ -114,7 +107,6 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/exports': typeof AppExportsRoute
   '/reliefs': typeof AppReliefsRoute
-  '/report': typeof AppReportRoute
   '/settings': typeof AppSettingsRoute
   '/': typeof AppIndexRoute
   '/expenses/$id': typeof AppExpensesIdRoute
@@ -131,7 +123,6 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/_app/exports': typeof AppExportsRoute
   '/_app/reliefs': typeof AppReliefsRoute
-  '/_app/report': typeof AppReportRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/': typeof AppIndexRoute
   '/_app/expenses/$id': typeof AppExpensesIdRoute
@@ -149,7 +140,6 @@ export interface FileRouteTypes {
     | '/setup'
     | '/exports'
     | '/reliefs'
-    | '/report'
     | '/settings'
     | '/expenses/$id'
     | '/income/$id'
@@ -163,7 +153,6 @@ export interface FileRouteTypes {
     | '/setup'
     | '/exports'
     | '/reliefs'
-    | '/report'
     | '/settings'
     | '/'
     | '/expenses/$id'
@@ -179,7 +168,6 @@ export interface FileRouteTypes {
     | '/setup'
     | '/_app/exports'
     | '/_app/reliefs'
-    | '/_app/report'
     | '/_app/settings'
     | '/_app/'
     | '/_app/expenses/$id'
@@ -240,13 +228,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppReliefsRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/report': {
-      id: '/_app/report'
-      path: '/report'
-      fullPath: '/report'
-      preLoaderRoute: typeof AppReportRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/settings': {
       id: '/_app/settings'
       path: '/settings'
@@ -302,7 +283,6 @@ declare module '@tanstack/react-router' {
 interface AppRouteChildren {
   AppExportsRoute: typeof AppExportsRoute
   AppReliefsRoute: typeof AppReliefsRoute
-  AppReportRoute: typeof AppReportRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppIndexRoute: typeof AppIndexRoute
   AppExpensesIdRoute: typeof AppExpensesIdRoute
@@ -316,7 +296,6 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppExportsRoute: AppExportsRoute,
   AppReliefsRoute: AppReliefsRoute,
-  AppReportRoute: AppReportRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppIndexRoute: AppIndexRoute,
   AppExpensesIdRoute: AppExpensesIdRoute,

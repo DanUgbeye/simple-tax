@@ -25,7 +25,7 @@ export type PayoutOption = { id: number; date: string; client: string; grossAmou
 export function expenseFields(e: Expense) {
   return {
     date: e.date,
-    vendor: e.vendor,
+    vendor: e.vendor ?? "",
     description: e.description ?? "",
     amountNaira: String(e.amount / 100),
     category: e.category,
@@ -51,6 +51,7 @@ export function salaryFields(s: Employment) {
     taxYear: String(s.taxYear),
     employer: s.employer,
     periodLabel: s.periodLabel,
+    employmentType: s.employmentType,
     grossPayNaira: String(s.grossPay / 100),
     payeDeductedNaira: String(s.payeDeducted / 100),
     pensionNaira: String(s.pension / 100),
@@ -61,3 +62,10 @@ export function salaryFields(s: Employment) {
 }
 
 export const payslipNet = (s: Employment) => s.grossPay - s.payeDeducted;
+
+export const EMPLOYMENT_TYPE_LABEL: Record<string, string> = {
+  "full-time": "Full-time",
+  "part-time": "Part-time",
+  contract: "Contract",
+  other: "Other",
+};

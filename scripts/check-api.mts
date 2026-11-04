@@ -117,10 +117,10 @@ try {
   check("lock ends session", (await call("POST", "/sessions/lock", undefined, s1)).status === 200 && (await call("GET", "/years", undefined, s1)).status === 401);
   const pid = created.json.profile.id as string;
   const wrong = await call("POST", "/sessions", { profileId: pid, passcode: "000000" });
-  check("wrong passcode → 401 with attempts left", wrong.status === 401 && wrong.json.attemptsLeft === 4, JSON.stringify(wrong.json));
+  check("wrong passcode → 403 with attempts left", wrong.status === 403 && wrong.json.attemptsLeft === 4, JSON.stringify(wrong.json));
   for (let i = 0; i < 4; i++) await call("POST", "/sessions", { profileId: pid, passcode: "000000" });
   const cooled = await call("POST", "/sessions", { profileId: pid, passcode: "123456" });
-  check("5 failures → cooldown even for the right passcode", cooled.status === 401 && cooled.json.retryAfterMs > 0, JSON.stringify(cooled.json));
+  check("5 failures → cooldown even for the right passcode", cooled.status === 403 && cooled.json.retryAfterMs > 0, JSON.stringify(cooled.json));
   check("hint is public", (await call("GET", `/profiles/${pid}/hint`)).json.hint === "usual");
 
   // recovery re-wraps the key; data survives
@@ -129,14 +129,14 @@ try {
   const rec = await call("POST", "/sessions/recover", { profileId: other.json.profile.id, recoveryCode: "23456 789ab cdefg hjkmn pqrst", newPasscode: "111111" });
   check("recover with code (spaces/lowercase ok)", rec.status === 200, JSON.stringify(rec.json));
   check("new passcode works after recovery", (await call("POST", "/sessions", { profileId: other.json.profile.id, passcode: "111111" })).status === 200);
-  check("old passcode rejected after recovery", (await call("POST", "/sessions", { profileId: other.json.profile.id, passcode: "654321" })).status === 401);
+  check("old passcode rejected after recovery", (await call("POST", "/sessions", { profileId: other.json.profile.id, passcode: "654321" })).status === 403);
 
   // reveal / regenerate recovery code, change passcode
   const s3 = rec.json.sessionId as string;
   check("reveal recovery code", (await call("POST", "/profile/recovery-code", { passcode: "111111" }, s3)).json.recoveryCode === "23456-789AB-CDEFG-HJKMN-PQRST");
   const regen = (await call("POST", "/profile/recovery-code/regenerate", { passcode: "111111" }, s3)).json.recoveryCode as string;
   check("regenerate recovery code", /^[0-9A-Z]{5}(-[0-9A-Z]{5}){4}$/.test(regen) && regen !== "23456-789AB-CDEFG-HJKMN-PQRST");
-  check("old recovery code stops working", (await call("POST", "/sessions/recover", { profileId: other.json.profile.id, recoveryCode: "23456-789AB-CDEFG-HJKMN-PQRST", newPasscode: "222222" })).status === 401);
+  check("old recovery code stops working", (await call("POST", "/sessions/recover", { profileId: other.json.profile.id, recoveryCode: "23456-789AB-CDEFG-HJKMN-PQRST", newPasscode: "222222" })).status === 403);
   check("change passcode", (await call("POST", "/profile/passcode", { current: "111111", next: "333333" }, s3)).status === 200);
   check("profile settings update", (await call("PUT", "/profile", { currency: "GBP", autoLockMinutes: 5, hint: "" }, s3)).json.autoLockMinutes === 5);
 
@@ -157,7 +157,7 @@ try {
   const bkBytes = Buffer.from(await bk.arrayBuffer());
   check("backup downloads", bk.status === 200 && bkBytes.length > 0);
   check("backup is encrypted", !bkBytes.includes("BackupCo"));
-  check("reset needs passcode", (await call("POST", "/profile/reset", { passcode: "000000" }, s4)).status === 401);
+  check("reset needs passcode (403, session kept)", (await call("POST", "/profile/reset", { passcode: "000000" }, s4)).status === 403 && (await call("GET", "/years", undefined, s4)).status === 200);
   check("reset erases records", (await call("POST", "/profile/reset", { passcode: "333333" }, s4)).status === 200 && (await call("GET", "/years/2026/income", undefined, s4)).json.length === 0);
   const pf = new FormData(); pf.append("files", new File([bkBytes], "b.simpletax"));
   const prev = await call("POST", "/backup/preview", pf, s4);

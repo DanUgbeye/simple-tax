@@ -6,7 +6,8 @@ import { api } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AppIcon } from "./app-icon";
-import { DialogActions, FormDialog, FormField, useCurrencySymbol } from "./kit";
+import { DialogActions, FormDialog, FormField, SelectField, useCurrencySymbol } from "./kit";
+import { EMPLOYMENT_TYPE_LABEL } from "@/lib/records";
 import { PendingFiles } from "./receipts";
 import { errorMessage, formFields } from "@/lib/format";
 
@@ -39,17 +40,19 @@ export function PayslipDialog({
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [duplicate, setDuplicate] = useState<Employment | null>(null);
+  const [employmentType, setEmploymentType] = useState<string>("full-time");
   useEffect(() => {
     if (open) {
       setFiles([]);
       setDuplicate(null);
+      setEmploymentType(payslip?.employmentType ?? "full-time");
     }
-  }, [open]);
+  }, [open, payslip]);
 
   async function save(force = false) {
     const form = formRef.current;
     if (!form || !form.reportValidity()) return;
-    const fields: Record<string, string> = { ...formFields(form, AMOUNTS), taxYear: String(payslip?.taxYear ?? taxYear) };
+    const fields: Record<string, string> = { ...formFields(form, AMOUNTS), employmentType, taxYear: String(payslip?.taxYear ?? taxYear) };
     if (!payslip && !force) {
       const key = (s: string) => s.trim().toLowerCase();
       const dup = existing.find((r) => key(r.employer) === key(fields.employer ?? "") && key(r.periodLabel) === key(fields.periodLabel ?? ""));
@@ -105,6 +108,13 @@ export function PayslipDialog({
           <FormField label="Employer" required>
             <Input name="employer" required placeholder="Kora Labs" defaultValue={payslip?.employer} />
           </FormField>
+          <SelectField
+            label="Employment type"
+            required
+            value={employmentType}
+            onValueChange={setEmploymentType}
+            options={Object.entries(EMPLOYMENT_TYPE_LABEL).map(([value, label]) => ({ value, label }))}
+          />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label={`Gross pay (${symbol})`} required>
               <Input name="grossPayNaira" required inputMode="decimal" placeholder="650,000.00" defaultValue={payslip ? payslip.grossPay / 100 : undefined} />

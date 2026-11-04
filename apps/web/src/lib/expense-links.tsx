@@ -19,5 +19,5 @@ export function DeductedChip({ year }: { year: number }) {
 
 export function expenseDeleteCopy(e: Expense, payouts: PayoutOption[]) {
   const l = linkLabel(e, payouts);
-  return `${e.description ?? e.vendor} and its receipts will be removed.${l.payout ? ` ${l.payout.client} remains; linked costs and net kept update.` : ""} Cannot undo.`;
+  return `${e.description} and its receipts will be removed.${l.payout ? ` ${l.payout.client} remains; linked costs and net kept update.` : ""} Cannot undo.`;
 }
