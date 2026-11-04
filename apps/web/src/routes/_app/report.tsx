@@ -1,12 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { api, fileUrl } from "../../api";
-import { Money, YearPicker } from "../../ui";
+import { Link } from "@tanstack/react-router";
+import { Money } from "../../ui";
+import { AppIcon } from "@/components/app-icon";
+import { YearSelect } from "@/components/kit";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_app/report")({
   validateSearch: (search: Record<string, unknown>) => {
-    const s: { year?: number } = {};
+    const s: { year?: number; receipts?: boolean } = {};
     if (search.year != null) s.year = Number(search.year);
+    if (search.receipts != null) s.receipts = search.receipts !== false && search.receipts !== "false";
     return s;
   },
   loaderDeps: ({ search: { year } }) => ({ year }),
@@ -25,6 +30,7 @@ export const Route = createFileRoute("/_app/report")({
 
 function ReportPage() {
   const data = Route.useLoaderData();
+  const { receipts = true } = Route.useSearch();
   const s = data.summary;
   const t = s.tax;
 
@@ -39,20 +45,26 @@ function ReportPage() {
 
   return (
     <div className="space-y-8 print:space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
-        <p className="text-sm text-neutral-600">
-          Use your browser&apos;s print dialog and choose &ldquo;Save as PDF&rdquo;. Receipts are included at the end.
-        </p>
-        <div className="flex items-center gap-3">
-          <YearPicker years={data.years} current={data.taxYear} />
-          <PrintButton />
+      <div className="flex flex-col gap-3 print:hidden">
+        <Link to="/exports" className="flex h-10 items-center gap-2 text-control text-muted-foreground hover:text-ink">
+          <AppIcon name="arrow-left" />
+          Exports
+        </Link>
+        <div className="flex flex-col gap-3 rounded-card bg-wash px-4 py-3 md:flex-row md:items-center md:justify-between">
+          <p className="text-caption text-muted-foreground">
+            Report preview. Choose &ldquo;Save as PDF&rdquo; in the print dialog.{receipts ? " Receipts are included at the end." : " Receipt appendix left out."}
+          </p>
+          <div className="flex items-center gap-2">
+            <YearSelect years={data.years} current={data.taxYear} />
+            <PrintButton />
+          </div>
         </div>
       </div>
 
-      <header className="border-b border-neutral-300 pb-4">
-        <h1 className="text-2xl font-semibold">Income &amp; expense record — {data.taxYear}</h1>
-        <p className="text-sm text-neutral-600">{t.regime}</p>
-        <p className="mt-1 text-xs text-neutral-500">
+      <header className="border-b border-rule pb-4">
+        <h1 className="text-title font-semibold tracking-[-0.5px] text-ink">Income &amp; expense record — {data.taxYear}</h1>
+        <p className="text-sm text-muted-foreground">{t.regime}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
           Generated {new Date().toISOString().slice(0, 10)}. Estimate only — not tax advice, not a filing document.
           {t.configMissing
             ? ` No tax bands are configured for ${data.taxYear}, so this document reports transactions only — it contains no tax estimate.`
@@ -89,7 +101,7 @@ function ReportPage() {
         <Section title="Employment income">
           <Table head={["Period", "Employer", "Gross", "PAYE", "Pension", "NHF", "NHIS"]}>
             {s.salary.map((r) => (
-              <tr key={r.id} className="border-b border-neutral-100">
+              <tr key={r.id} className="border-b border-rule">
                 <Td>{r.periodLabel}</Td><Td>{r.employer}</Td>
                 <Td num><Money kobo={r.grossPay} /></Td>
                 <Td num><Money kobo={r.payeDeducted} /></Td>
@@ -107,14 +119,14 @@ function ReportPage() {
           <Table head={["Date", "Client", "Description", "Gross", "Job costs", "Net"]}>
             {s.incomes.map((r) => (
               <Fragment key={r.id}>
-                <tr className="border-b border-neutral-100">
+                <tr className="border-b border-rule">
                   <Td>{r.date}</Td><Td>{r.client}</Td><Td>{r.description ?? ""}</Td>
                   <Td num><Money kobo={r.grossAmount} /></Td>
                   <Td num><Money kobo={r.linkedTotal} /></Td>
                   <Td num><strong><Money kobo={r.net} /></strong></Td>
                 </tr>
                 {r.linkedExpenses.map((e) => (
-                  <tr key={`e${e.id}`} className="text-xs text-neutral-600">
+                  <tr key={`e${e.id}`} className="text-xs text-muted-foreground">
                     <Td /><Td colSpan={2}>
                       ↳ paid to {e.vendor}{e.description ? ` — ${e.description}` : ""}
                       {r.crossYearExpenseIds.includes(e.id) ? ` — deducted in ${e.taxYear}` : ""}
@@ -132,7 +144,7 @@ function ReportPage() {
             </tr>
           </Table>
           {crossYearCount > 0 && (
-            <p className="mt-2 text-xs text-neutral-600">
+            <p className="mt-2 text-xs text-muted-foreground">
               Job costs above include {crossYearCount} payment{crossYearCount === 1 ? "" : "s"} made in
               another tax year, marked inline. Those are deducted in the year paid, so the
               &ldquo;Expenses claimed&rdquo; total below — which drives the tax computation — is
@@ -146,7 +158,7 @@ function ReportPage() {
         <Section title="Expenses claimed">
           <Table head={["Date", "Paid to", "Category", "Against job", "Amount"]}>
             {s.expenses.map((r) => (
-              <tr key={r.id} className="border-b border-neutral-100">
+              <tr key={r.id} className="border-b border-rule">
                 <Td>{r.date}</Td><Td>{r.vendor}</Td><Td>{r.category}</Td>
                 <Td>{clientOf(r.incomeId)}</Td>
                 <Td num><Money kobo={r.amount} /></Td>
@@ -160,22 +172,22 @@ function ReportPage() {
         </Section>
       )}
 
-      <Section title={`Supporting receipts (${data.groups.reduce((n, g) => n + g.images.length, 0)})`}>
+      {receipts && <Section title={`Supporting receipts (${data.groups.reduce((n, g) => n + g.images.length, 0)})`}>
         {data.groups.length === 0 ? (
-          <p className="text-sm text-neutral-500">No receipts attached for {data.taxYear}.</p>
+          <p className="text-sm text-muted-foreground">No receipts attached for {data.taxYear}.</p>
         ) : (
           <div className="space-y-6">
             {data.groups.map((g, i) => (
               <div key={i} className="break-inside-avoid">
                 <p className="text-sm font-semibold">{g.heading}</p>
-                <p className="mb-2 text-xs text-neutral-500">{g.subheading}</p>
+                <p className="mb-2 text-xs text-muted-foreground">{g.subheading}</p>
                 <div className="grid grid-cols-2 gap-3">
                   {g.images.map((img) => (
                     <img
                       key={img.id}
                       src={fileUrl(img.filename)}
                       alt={`${img.originalName} page ${img.pageNumber}`}
-                      className="w-full rounded border border-neutral-200"
+                      className="w-full rounded border border-rule"
                     />
                   ))}
                 </div>
@@ -183,7 +195,7 @@ function ReportPage() {
             ))}
           </div>
         )}
-      </Section>
+      </Section>}
     </div>
   );
 }
@@ -193,19 +205,17 @@ function PrintButton() {
   // after hydration on the client.
   if (typeof window === "undefined") return null;
   return (
-    <button
-      onClick={() => window.print()}
-      className="rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700"
-    >
-      Print / Save PDF
-    </button>
+    <Button onClick={() => window.print()}>
+      <AppIcon name="download" />
+      Save as PDF
+    </Button>
   );
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="break-inside-avoid">
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-neutral-500">{title}</h2>
+      <h2 className="label-mono mb-2">{title}</h2>
       {children}
     </section>
   );
@@ -215,7 +225,7 @@ function Table({ head, children }: { head: string[]; children: React.ReactNode }
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="border-b border-neutral-300 text-left text-xs uppercase tracking-wide text-neutral-500">
+        <tr className="border-b border-rule text-left font-mono text-micro uppercase tracking-[1.2px] text-muted-foreground">
           {head.map((h, i) => (
             <th key={h} className={`pb-1 font-medium ${i >= 3 ? "text-right" : ""}`}>{h}</th>
           ))}
@@ -232,8 +242,8 @@ function Td({ children, num, colSpan }: { children?: React.ReactNode; num?: bool
 
 function Row({ label, value, indent, strong, divide }: { label: string; value: number; indent?: boolean; strong?: boolean; divide?: boolean }) {
   return (
-    <tr className={divide ? "border-t border-neutral-300" : ""}>
-      <td className={`py-1.5 ${indent ? "pl-6 text-neutral-600" : ""} ${strong ? "font-semibold" : ""}`}>{label}</td>
+    <tr className={divide ? "border-t border-rule" : ""}>
+      <td className={`py-1.5 ${indent ? "pl-6 text-muted-foreground" : ""} ${strong ? "font-semibold" : ""}`}>{label}</td>
       <td className={`py-1.5 text-right tabular-nums ${strong ? "font-semibold" : ""}`}><Money kobo={value} /></td>
     </tr>
   );
