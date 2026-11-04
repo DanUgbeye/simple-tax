@@ -9,7 +9,8 @@ import { PayslipDialog } from "@/components/payslip-dialog";
 import { ReceiptsDialog } from "@/components/receipts";
 import { Button } from "@/components/ui/button";
 import {
-  ActionsDialog,
+  ActionsMenu,
+  type ActionItem,
   BorderedTable,
   ConfirmDelete,
   EmptyState,
@@ -53,12 +54,13 @@ const SORT_LABEL: Record<Sort, string> = { newest: "Newest first", oldest: "Olde
 const COLUMNS = "110px minmax(0,1fr) 130px 120px 130px 140px";
 const COLUMNS_MD = "90px minmax(0,1fr) 120px 120px 72px";
 
+type RowMenu = { title: string; subtitle: string; actions: ActionItem[] };
+
 type Modal =
   | { kind: "create" }
   | { kind: "edit"; row: Employment }
   | { kind: "receipts"; row: Employment }
   | { kind: "delete"; row: Employment }
-  | { kind: "actions"; row: Employment }
   | { kind: "filters" }
   | null;
 
@@ -100,6 +102,17 @@ function SalaryPage() {
       Add payslip
     </Button>
   );
+
+  const rowActions = (row: Employment): RowMenu => ({
+    title: "Payslip actions",
+    subtitle: `${row.periodLabel} · ${row.employer}`,
+    actions: [
+            { label: "Edit payslip", icon: "pen-line", onClick: () => setModal({ kind: "edit", row: row }) },
+            { label: "Manage payslip files", icon: "file-text", onClick: () => setModal({ kind: "receipts", row: row }) },
+            { label: "View details", icon: "eye", onClick: () => openDetails(row) },
+            { label: "Delete payslip", icon: "trash-2", tone: "danger", onClick: () => setModal({ kind: "delete", row: row }) },
+          ],
+  });
 
   return (
     <div className="flex flex-col gap-5">
@@ -179,18 +192,18 @@ function SalaryPage() {
               <TableSection show="desktop">
                 <TableHead columns={COLUMNS} labels={["Period", "Employer", "Gross", "PAYE", "Net", <span className="block text-right">Actions</span>]} />
                 {paged.rows.map((r) => (
-                  <PayslipRow key={r.id} view="desktop" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} />
+                  <PayslipRow key={r.id} view="desktop" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
               <TableSection show="tablet">
                 <TableHead columns={COLUMNS_MD} labels={["Period", "Employer", "Gross", "Net", <span className="block text-right">Actions</span>]} />
                 {paged.rows.map((r) => (
-                  <PayslipRow key={r.id} view="tablet" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} />
+                  <PayslipRow key={r.id} view="tablet" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
               <TableSection show="mobile">
                 {paged.rows.map((r) => (
-                  <PayslipRow key={r.id} view="mobile" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} />
+                  <PayslipRow key={r.id} view="mobile" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
             </BorderedTable>
@@ -228,20 +241,6 @@ function SalaryPage() {
             await api.call("updateSalary", { params: { id: modal.row.id }, fields: salaryFields(modal.row) as never, files });
           }}
           onChanged={() => router.invalidate()}
-        />
-      )}
-      {modal?.kind === "actions" && (
-        <ActionsDialog
-          open
-          onOpenChange={(o) => !o && close()}
-          title="Payslip actions"
-          subtitle={`${modal.row.periodLabel} · ${modal.row.employer}`}
-          actions={[
-            { label: "Edit payslip", icon: "pen-line", onClick: () => setModal({ kind: "edit", row: modal.row }) },
-            { label: "Manage payslip files", icon: "file-text", onClick: () => setModal({ kind: "receipts", row: modal.row }) },
-            { label: "View details", icon: "eye", onClick: () => openDetails(modal.row) },
-            { label: "Delete payslip", icon: "trash-2", tone: "danger", onClick: () => setModal({ kind: "delete", row: modal.row }) },
-          ]}
         />
       )}
       <ConfirmDelete
@@ -282,12 +281,14 @@ function PayslipRow({
   money,
   onOpen,
   setModal,
+  menu,
 }: {
   view: "desktop" | "tablet" | "mobile";
   row: Employment;
   money: (k: number) => string;
   onOpen: () => void;
   setModal: (m: Modal) => void;
+  menu: RowMenu;
 }) {
   const label = `${r.periodLabel} · ${r.employer}`;
   const employer = (
@@ -322,9 +323,11 @@ function PayslipRow({
         <span className="tabular-nums">{money(r.grossPay)}</span>
         <span className="font-medium tabular-nums">{money(payslipNet(r))}</span>
         <div className="flex justify-end">
-          <Button variant="outline" size="sm" onClick={() => setModal({ kind: "actions", row: r })} aria-label={`More actions for ${label}`}>
-            More
-          </Button>
+          <ActionsMenu {...menu}>
+            <Button variant="outline" size="sm" aria-label={`More actions for ${label}`}>
+              More
+            </Button>
+          </ActionsMenu>
         </div>
       </TableRow>
     );
@@ -332,9 +335,11 @@ function PayslipRow({
     <MobileRow>
       <div className="flex items-center justify-between gap-3">
         <span className="truncate text-control font-semibold text-ink">{r.periodLabel}</span>
-        <Button variant="outline" className="w-[72px]" onClick={() => setModal({ kind: "actions", row: r })} aria-label={`More actions for ${label}`}>
-          More
-        </Button>
+        <ActionsMenu {...menu}>
+          <Button variant="outline" className="w-[72px]" aria-label={`More actions for ${label}`}>
+            More
+          </Button>
+        </ActionsMenu>
       </div>
       <p className="text-caption text-muted-foreground">{r.employer}</p>
       <div className="flex items-end justify-between gap-3">

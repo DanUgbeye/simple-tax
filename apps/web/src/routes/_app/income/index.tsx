@@ -9,7 +9,8 @@ import { PayoutDialog } from "@/components/payout-dialog";
 import { ReceiptsDialog } from "@/components/receipts";
 import { Button } from "@/components/ui/button";
 import {
-  ActionsDialog,
+  ActionsMenu,
+  type ActionItem,
   BorderedTable,
   ConfirmDelete,
   EmptyState,
@@ -56,12 +57,13 @@ const SORT_LABEL: Record<Sort, string> = { newest: "Newest first", oldest: "Olde
 const COLUMNS = "90px minmax(0,1fr) 150px 140px 140px 230px";
 const COLUMNS_MD = "72px minmax(0,1fr) 120px 120px 150px";
 
+type RowMenu = { title: string; subtitle: string; actions: ActionItem[] };
+
 type Modal =
   | { kind: "create" }
   | { kind: "edit"; row: IncomeWithCosts }
   | { kind: "receipts"; row: IncomeWithCosts }
   | { kind: "delete"; row: IncomeWithCosts }
-  | { kind: "actions"; row: IncomeWithCosts }
   | { kind: "filters" }
   | null;
 
@@ -104,6 +106,18 @@ function IncomePage() {
       Record payout
     </Button>
   );
+
+  const rowActions = (row: IncomeWithCosts): RowMenu => ({
+    title: "Payout actions",
+    subtitle: `${row.client} · ${longDate(row.date)}`,
+    actions: [
+            { label: "Edit payout", icon: "pen-line", onClick: () => setModal({ kind: "edit", row: row }) },
+            { label: `Manage receipts · ${row.attachmentCount}`, icon: "file-text", onClick: () => setModal({ kind: "receipts", row: row }) },
+            { label: `View linked expenses · ${row.linkedExpenses.length}`, icon: "receipt", onClick: () => openDetails(row) },
+            { label: "Add expense", icon: "plus", onClick: () => navigate({ to: "/expenses", search: { year: taxYear, link: row.id } }) },
+            { label: "Delete payout", icon: "trash-2", tone: "danger", onClick: () => setModal({ kind: "delete", row: row }) },
+          ],
+  });
 
   return (
     <div className="flex flex-col gap-5 lg:gap-7">
@@ -186,18 +200,18 @@ function IncomePage() {
               <TableSection show="desktop">
                 <TableHead columns={COLUMNS} labels={["Received", "Client / project", "Gross", "Job costs", "Net kept", <span className="block text-right">Actions</span>]} />
                 {paged.rows.map((r) => (
-                  <PayoutRow key={r.id} view="desktop" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} />
+                  <PayoutRow key={r.id} view="desktop" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
               <TableSection show="tablet">
                 <TableHead columns={COLUMNS_MD} labels={["Received", "Client / project", "Gross", "Net kept", <span className="block text-right">Actions</span>]} />
                 {paged.rows.map((r) => (
-                  <PayoutRow key={r.id} view="tablet" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} />
+                  <PayoutRow key={r.id} view="tablet" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
               <TableSection show="mobile">
                 {paged.rows.map((r) => (
-                  <PayoutRow key={r.id} view="mobile" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} />
+                  <PayoutRow key={r.id} view="mobile" row={r} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
             </BorderedTable>
@@ -232,21 +246,6 @@ function IncomePage() {
             await api.call("updateIncome", { params: { id: modal.row.id }, fields: incomeFields(modal.row) as never, files });
           }}
           onChanged={() => router.invalidate()}
-        />
-      )}
-      {modal?.kind === "actions" && (
-        <ActionsDialog
-          open
-          onOpenChange={(o) => !o && close()}
-          title="Payout actions"
-          subtitle={`${modal.row.client} · ${longDate(modal.row.date)}`}
-          actions={[
-            { label: "Edit payout", icon: "pen-line", onClick: () => setModal({ kind: "edit", row: modal.row }) },
-            { label: `Manage receipts · ${modal.row.attachmentCount}`, icon: "file-text", onClick: () => setModal({ kind: "receipts", row: modal.row }) },
-            { label: `View linked expenses · ${modal.row.linkedExpenses.length}`, icon: "receipt", onClick: () => openDetails(modal.row) },
-            { label: "Add expense", icon: "plus", onClick: () => navigate({ to: "/expenses", search: { year: taxYear, link: modal.row.id } }) },
-            { label: "Delete payout", icon: "trash-2", tone: "danger", onClick: () => setModal({ kind: "delete", row: modal.row }) },
-          ]}
         />
       )}
       <ConfirmDelete
@@ -291,12 +290,14 @@ function PayoutRow({
   money,
   onOpen,
   setModal,
+  menu,
 }: {
   view: "desktop" | "tablet" | "mobile";
   row: IncomeWithCosts;
   money: (k: number) => string;
   onOpen: () => void;
   setModal: (m: Modal) => void;
+  menu: RowMenu;
 }) {
   const client = (
     <button type="button" onClick={onOpen} className="flex min-w-0 flex-col items-start gap-0.5 text-left">
@@ -336,9 +337,11 @@ function PayoutRow({
         <span className="font-medium tabular-nums">{money(r.grossAmount)}</span>
         <span className="font-medium tabular-nums">{money(r.net)}</span>
         <div className="flex justify-end">
-          <Button variant="outline" size="sm" onClick={() => setModal({ kind: "actions", row: r })} aria-label={`More actions for ${r.client}`}>
-            More
-          </Button>
+          <ActionsMenu {...menu}>
+            <Button variant="outline" size="sm" aria-label={`More actions for ${r.client}`}>
+              More
+            </Button>
+          </ActionsMenu>
         </div>
       </TableRow>
     );
@@ -346,9 +349,11 @@ function PayoutRow({
       <MobileRow>
         <div className="flex items-center justify-between gap-3">
           <span className="truncate text-control font-semibold text-ink">{r.client}</span>
-          <Button variant="outline" className="w-[72px]" onClick={() => setModal({ kind: "actions", row: r })} aria-label={`More actions for ${r.client}`}>
-            More
-          </Button>
+          <ActionsMenu {...menu}>
+            <Button variant="outline" className="w-[72px]" aria-label={`More actions for ${r.client}`}>
+              More
+            </Button>
+          </ActionsMenu>
         </div>
         <p className="text-caption text-muted-foreground">
           {shortDate(r.date)}

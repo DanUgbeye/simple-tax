@@ -9,7 +9,8 @@ import { PageHeader } from "@/components/page-header";
 import { ReceiptsDialog } from "@/components/receipts";
 import { Button } from "@/components/ui/button";
 import {
-  ActionsDialog,
+  ActionsMenu,
+  type ActionItem,
   BorderedTable,
   ConfirmDelete,
   EmptyState,
@@ -54,12 +55,13 @@ const SORT_LABEL: Record<Sort, string> = { newest: "Newest first", oldest: "Olde
 const COLUMNS = "90px minmax(0,1fr) 210px 120px 150px";
 const COLUMNS_MD = "64px minmax(0,1fr) 160px 110px 72px";
 
+type RowMenu = { title: string; subtitle: string; actions: ActionItem[] };
+
 type Modal =
   | { kind: "create" }
   | { kind: "edit"; row: Expense }
   | { kind: "receipts"; row: Expense }
   | { kind: "delete"; row: Expense }
-  | { kind: "actions"; row: Expense }
   | { kind: "filters" }
   | null;
 
@@ -109,6 +111,17 @@ function ExpensesPage() {
       Record expense
     </Button>
   );
+
+  const rowActions = (row: Expense): RowMenu => ({
+    title: "Expense actions",
+    subtitle: `${row.description ?? row.vendor} · ${longDate(row.date)}`,
+    actions: [
+            { label: "Edit expense", icon: "pen-line", onClick: () => setModal({ kind: "edit", row: row }) },
+            { label: "Manage receipts", icon: "file-text", onClick: () => setModal({ kind: "receipts", row: row }) },
+            { label: "View details", icon: "eye", onClick: () => openDetails(row) },
+            { label: "Delete expense", icon: "trash-2", tone: "danger", onClick: () => setModal({ kind: "delete", row: row }) },
+          ],
+  });
 
   return (
     <div className="flex flex-col gap-5">
@@ -183,18 +196,18 @@ function ExpensesPage() {
               <TableSection show="desktop">
                 <TableHead columns={COLUMNS} labels={["Date", "Description", "Linked to", "Amount", <span className="block text-right">Actions</span>]} />
                 {paged.rows.map((r) => (
-                  <ExpenseRow key={r.id} view="desktop" row={r} payouts={payouts} money={money} onOpen={() => openDetails(r)} setModal={setModal} />
+                  <ExpenseRow key={r.id} view="desktop" row={r} payouts={payouts} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
               <TableSection show="tablet">
                 <TableHead columns={COLUMNS_MD} labels={["Date", "Description", "Linked to", "Amount", <span className="block text-right">Actions</span>]} />
                 {paged.rows.map((r) => (
-                  <ExpenseRow key={r.id} view="tablet" row={r} payouts={payouts} money={money} onOpen={() => openDetails(r)} setModal={setModal} />
+                  <ExpenseRow key={r.id} view="tablet" row={r} payouts={payouts} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
               <TableSection show="mobile">
                 {paged.rows.map((r) => (
-                  <ExpenseRow key={r.id} view="mobile" row={r} payouts={payouts} money={money} onOpen={() => openDetails(r)} setModal={setModal} />
+                  <ExpenseRow key={r.id} view="mobile" row={r} payouts={payouts} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
             </BorderedTable>
@@ -225,20 +238,6 @@ function ExpensesPage() {
             await api.call("updateExpense", { params: { id: modal.row.id }, fields: expenseFields(modal.row) as never, files });
           }}
           onChanged={() => router.invalidate()}
-        />
-      )}
-      {modal?.kind === "actions" && (
-        <ActionsDialog
-          open
-          onOpenChange={(o) => !o && close()}
-          title="Expense actions"
-          subtitle={`${modal.row.description ?? modal.row.vendor} · ${longDate(modal.row.date)}`}
-          actions={[
-            { label: "Edit expense", icon: "pen-line", onClick: () => setModal({ kind: "edit", row: modal.row }) },
-            { label: "Manage receipts", icon: "file-text", onClick: () => setModal({ kind: "receipts", row: modal.row }) },
-            { label: "View details", icon: "eye", onClick: () => openDetails(modal.row) },
-            { label: "Delete expense", icon: "trash-2", tone: "danger", onClick: () => setModal({ kind: "delete", row: modal.row }) },
-          ]}
         />
       )}
       <ConfirmDelete
@@ -289,6 +288,7 @@ function ExpenseRow({
   money,
   onOpen,
   setModal,
+  menu,
 }: {
   view: "desktop" | "tablet" | "mobile";
   row: Expense;
@@ -296,6 +296,7 @@ function ExpenseRow({
   money: (k: number) => string;
   onOpen: () => void;
   setModal: (m: Modal) => void;
+  menu: RowMenu;
 }) {
   const name = r.description ?? r.vendor;
   const title = (
@@ -331,9 +332,11 @@ function ExpenseRow({
         <LinkCell row={r} payouts={payouts} />
         <span className="tabular-nums">{money(r.amount)}</span>
         <div className="flex justify-end">
-          <Button variant="outline" size="sm" onClick={() => setModal({ kind: "actions", row: r })} aria-label={`More actions for ${name}`}>
-            More
-          </Button>
+          <ActionsMenu {...menu}>
+            <Button variant="outline" size="sm" aria-label={`More actions for ${name}`}>
+              More
+            </Button>
+          </ActionsMenu>
         </div>
       </TableRow>
     );
@@ -342,9 +345,11 @@ function ExpenseRow({
     <MobileRow>
       <div className="flex items-center justify-between gap-3">
         <span className="truncate text-control font-semibold text-ink">{name}</span>
-        <Button variant="outline" className="w-[72px]" onClick={() => setModal({ kind: "actions", row: r })} aria-label={`More actions for ${name}`}>
-          More
-        </Button>
+        <ActionsMenu {...menu}>
+          <Button variant="outline" className="w-[72px]" aria-label={`More actions for ${name}`}>
+            More
+          </Button>
+        </ActionsMenu>
       </div>
       <div className="flex items-end justify-between gap-3">
         <span className="text-caption text-muted-foreground">

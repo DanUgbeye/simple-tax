@@ -6,7 +6,7 @@ import { AppIcon } from "@/components/app-icon";
 import { PayoutDialog } from "@/components/payout-dialog";
 import { ReceiptsDialog, groupAttachments, receiptMeta } from "@/components/receipts";
 import { Button } from "@/components/ui/button";
-import { ActionsDialog, ConfirmDelete, useMoney } from "@/components/kit";
+import { ActionsMenu, ConfirmDelete, useMoney } from "@/components/kit";
 import { errorMessage, longDate, plural } from "@/lib/format";
 import { incomeFields } from "@/lib/records";
 import { useCurrency } from "@/lib/profile-context";
@@ -39,7 +39,7 @@ function PayoutDetails() {
   const currency = useCurrency();
   const router = useRouter();
   const navigate = useNavigate();
-  const [modal, setModal] = useState<"edit" | "receipts" | "delete" | "actions" | null>(null);
+  const [modal, setModal] = useState<"edit" | "receipts" | "delete" | null>(null);
   const listYear = year ?? row.taxYear;
   const files = groupAttachments(attachments);
   const addExpense = () => navigate({ to: "/expenses", search: { year: row.taxYear, link: row.id } });
@@ -60,9 +60,20 @@ function PayoutDetails() {
           <AppIcon name="pen-line" />
           Edit payout
         </Button>
-        <Button variant="ghost" size="icon" aria-label="More payout actions" onClick={() => setModal("actions")}>
-          <AppIcon name="ellipsis" />
-        </Button>
+        <ActionsMenu
+          title="Payout actions"
+          subtitle={`${row.client} · ${longDate(row.date)}`}
+          actions={[
+              { label: "Edit payout", icon: "pen-line", onClick: () => setModal("edit") },
+              { label: `Manage receipts · ${files.length}`, icon: "file-text", onClick: () => setModal("receipts") },
+              { label: "Add expense", icon: "plus", onClick: addExpense },
+              { label: "Delete payout", icon: "trash-2", tone: "danger", onClick: () => setModal("delete") },
+            ]}
+        >
+          <Button variant="ghost" size="icon" aria-label="More payout actions">
+            <AppIcon name="ellipsis" />
+          </Button>
+        </ActionsMenu>
       </div>
 
       <div className="flex flex-col gap-5 lg:flex-row lg:gap-6">
@@ -178,18 +189,6 @@ function PayoutDetails() {
           await api.call("updateIncome", { params: { id: row.id }, fields: incomeFields(row) as never, files: added });
         }}
         onChanged={() => router.invalidate()}
-      />
-      <ActionsDialog
-        open={modal === "actions"}
-        onOpenChange={(o) => !o && setModal(null)}
-        title="Payout actions"
-        subtitle={`${row.client} · ${longDate(row.date)}`}
-        actions={[
-          { label: "Edit payout", icon: "pen-line", onClick: () => setModal("edit") },
-          { label: `Manage receipts · ${files.length}`, icon: "file-text", onClick: () => setModal("receipts") },
-          { label: "Add expense", icon: "plus", onClick: addExpense },
-          { label: "Delete payout", icon: "trash-2", tone: "danger", onClick: () => setModal("delete") },
-        ]}
       />
       <ConfirmDelete
         open={modal === "delete"}

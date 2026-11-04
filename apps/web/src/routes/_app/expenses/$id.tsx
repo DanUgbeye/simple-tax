@@ -5,7 +5,7 @@ import { api, fileUrl } from "@/api";
 import { AppIcon } from "@/components/app-icon";
 import { BackLink, CURRENCY_NAMES, DetailCard, DetailFigure, InfoList, MobileActionBar } from "@/components/detail";
 import { ExpenseDialog } from "@/components/expense-dialog";
-import { ActionsDialog, ConfirmDelete, useMoney } from "@/components/kit";
+import { ActionsMenu, ConfirmDelete, useMoney } from "@/components/kit";
 import { ReceiptsDialog, groupAttachments, receiptMeta } from "@/components/receipts";
 import { Button } from "@/components/ui/button";
 import { DeductedChip, expenseDeleteCopy, linkLabel } from "@/lib/expense-links";
@@ -38,7 +38,7 @@ function ExpenseDetails() {
   const currency = useCurrency();
   const router = useRouter();
   const navigate = useNavigate();
-  const [modal, setModal] = useState<"edit" | "receipts" | "delete" | "actions" | null>(null);
+  const [modal, setModal] = useState<"edit" | "receipts" | "delete" | null>(null);
   const listYear = year ?? row.taxYear;
   const files = groupAttachments(attachments);
   const link = linkLabel(row, payouts);
@@ -61,9 +61,19 @@ function ExpenseDetails() {
           <AppIcon name="pen-line" />
           Edit expense
         </Button>
-        <Button variant="ghost" size="icon" aria-label="More expense actions" onClick={() => setModal("actions")}>
-          <AppIcon name="ellipsis" />
-        </Button>
+        <ActionsMenu
+          title="Expense actions"
+          subtitle={`${name} · ${longDate(row.date)}`}
+          actions={[
+              { label: "Edit expense", icon: "pen-line", onClick: () => setModal("edit") },
+              { label: `Manage receipts · ${files.length}`, icon: "file-text", onClick: () => setModal("receipts") },
+              { label: "Delete expense", icon: "trash-2", tone: "danger", onClick: () => setModal("delete") },
+            ]}
+        >
+          <Button variant="ghost" size="icon" aria-label="More expense actions">
+            <AppIcon name="ellipsis" />
+          </Button>
+        </ActionsMenu>
       </div>
 
       <div className="flex flex-col gap-5 lg:flex-row lg:gap-6">
@@ -171,17 +181,6 @@ function ExpenseDetails() {
           await api.call("updateExpense", { params: { id: row.id }, fields: expenseFields(row) as never, files: added });
         }}
         onChanged={() => router.invalidate()}
-      />
-      <ActionsDialog
-        open={modal === "actions"}
-        onOpenChange={(o) => !o && setModal(null)}
-        title="Expense actions"
-        subtitle={`${name} · ${longDate(row.date)}`}
-        actions={[
-          { label: "Edit expense", icon: "pen-line", onClick: () => setModal("edit") },
-          { label: `Manage receipts · ${files.length}`, icon: "file-text", onClick: () => setModal("receipts") },
-          { label: "Delete expense", icon: "trash-2", tone: "danger", onClick: () => setModal("delete") },
-        ]}
       />
       <ConfirmDelete
         open={modal === "delete"}

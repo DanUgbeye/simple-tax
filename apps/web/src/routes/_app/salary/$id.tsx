@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { api, fileUrl } from "@/api";
 import { AppIcon } from "@/components/app-icon";
 import { BackLink, Breakdown, CURRENCY_NAMES, DetailCard, DetailFigure, InfoList, MobileActionBar } from "@/components/detail";
-import { ActionsDialog, ConfirmDelete, useMoney } from "@/components/kit";
+import { ActionsMenu, ConfirmDelete, useMoney } from "@/components/kit";
 import { PayslipDialog } from "@/components/payslip-dialog";
 import { ReceiptsDialog, groupAttachments, receiptMeta } from "@/components/receipts";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,7 @@ function PayslipDetails() {
   const currency = useCurrency();
   const router = useRouter();
   const navigate = useNavigate();
-  const [modal, setModal] = useState<"edit" | "receipts" | "delete" | "actions" | null>(null);
+  const [modal, setModal] = useState<"edit" | "receipts" | "delete" | null>(null);
   const listYear = year ?? row.taxYear;
   const files = groupAttachments(attachments);
   const label = `${row.periodLabel} · ${row.employer}`;
@@ -55,9 +55,19 @@ function PayslipDetails() {
           <AppIcon name="pen-line" />
           Edit payslip
         </Button>
-        <Button variant="ghost" size="icon" aria-label="More payslip actions" onClick={() => setModal("actions")}>
-          <AppIcon name="ellipsis" />
-        </Button>
+        <ActionsMenu
+          title="Payslip actions"
+          subtitle={label}
+          actions={[
+              { label: "Edit payslip", icon: "pen-line", onClick: () => setModal("edit") },
+              { label: `Manage payslip files · ${files.length}`, icon: "file-text", onClick: () => setModal("receipts") },
+              { label: "Delete payslip", icon: "trash-2", tone: "danger", onClick: () => setModal("delete") },
+            ]}
+        >
+          <Button variant="ghost" size="icon" aria-label="More payslip actions">
+            <AppIcon name="ellipsis" />
+          </Button>
+        </ActionsMenu>
       </div>
 
       <div className="flex flex-col gap-5 lg:flex-row lg:gap-6">
@@ -140,17 +150,6 @@ function PayslipDetails() {
           await api.call("updateSalary", { params: { id: row.id }, fields: salaryFields(row) as never, files: added });
         }}
         onChanged={() => router.invalidate()}
-      />
-      <ActionsDialog
-        open={modal === "actions"}
-        onOpenChange={(o) => !o && setModal(null)}
-        title="Payslip actions"
-        subtitle={label}
-        actions={[
-          { label: "Edit payslip", icon: "pen-line", onClick: () => setModal("edit") },
-          { label: `Manage payslip files · ${files.length}`, icon: "file-text", onClick: () => setModal("receipts") },
-          { label: "Delete payslip", icon: "trash-2", tone: "danger", onClick: () => setModal("delete") },
-        ]}
       />
       <ConfirmDelete
         open={modal === "delete"}

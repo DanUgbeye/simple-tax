@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { DropdownMenu } from "radix-ui";
 import { moneyParts, formatMoney } from "@simple-tax/core";
 import { cn } from "@/lib/utils";
 import { AppIcon } from "./app-icon";
@@ -524,51 +525,63 @@ export function Pagination({ page, pages, onPage }: { page: number; pages: numbe
 
 export type ActionItem = { label: string; icon: string; onClick: () => void; tone?: "danger" };
 
-/** Contextual record actions (board "Payout actions" sheet). */
-export function ActionsDialog({
-  open,
-  onOpenChange,
+/**
+ * Contextual record actions: a menu anchored under its trigger (the row's
+ * "More" button or a detail page's "…" button). Destructive items sit last,
+ * after a rule. Items open their dialogs after the menu has closed.
+ */
+export function ActionsMenu({
   title,
   subtitle,
   actions,
+  children,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
+  title?: string;
   subtitle?: string;
   actions: ActionItem[];
+  /** The trigger button. */
+  children: ReactNode;
 }) {
-  return (
-    <FormDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={title}
-      subtitle={subtitle}
-      footer={
-        <div className="flex justify-end border-t border-rule pt-3">
-          <Button variant="outline" className="px-3" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-        </div>
-      }
+  const safe = actions.filter((a) => a.tone !== "danger");
+  const danger = actions.filter((a) => a.tone === "danger");
+  const item = (a: ActionItem) => (
+    <DropdownMenu.Item
+      key={a.label}
+      // Let the menu close and return focus before a dialog takes over.
+      onSelect={() => setTimeout(a.onClick, 0)}
+      className={cn(
+        "flex h-9 cursor-default items-center gap-2.5 rounded-md px-2.5 text-control font-medium outline-none select-none pointer-coarse:h-11",
+        "data-[highlighted]:bg-wash data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        a.tone === "danger" ? "text-danger data-[highlighted]:bg-danger-tint" : "text-ink",
+      )}
     >
-      <div className="flex flex-col gap-2">
-        {actions.map((a) => (
-          <Button
-            key={a.label}
-            variant="outline"
-            className={cn("justify-start pointer-coarse:h-11", a.tone === "danger" && "text-danger hover:text-danger")}
-            onClick={() => {
-              onOpenChange(false);
-              a.onClick();
-            }}
-          >
-            <AppIcon name={a.icon} />
-            {a.label}
-          </Button>
-        ))}
-      </div>
-    </FormDialog>
+      <AppIcon name={a.icon} className={a.tone === "danger" ? "text-danger" : "text-muted-foreground"} />
+      {a.label}
+    </DropdownMenu.Item>
+  );
+  return (
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={6}
+          collisionPadding={16}
+          className="z-50 min-w-[220px] max-w-[min(320px,calc(100vw-2rem))] rounded-card border border-rule bg-paper p-1 shadow-[0_8px_24px_-8px_rgba(24,27,31,0.18)] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-1 data-[side=top]:slide-in-from-bottom-1"
+        >
+          {title && (
+            <DropdownMenu.Label className="px-2.5 pt-1.5 pb-2">
+              <span className="block truncate text-caption font-semibold text-ink">{title}</span>
+              {subtitle && <span className="block truncate text-caption text-muted-foreground">{subtitle}</span>}
+            </DropdownMenu.Label>
+          )}
+          {title && <DropdownMenu.Separator className="mx-1 mb-1 h-px bg-rule" />}
+          {safe.map(item)}
+          {danger.length > 0 && safe.length > 0 && <DropdownMenu.Separator className="mx-1 my-1 h-px bg-rule" />}
+          {danger.map(item)}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 

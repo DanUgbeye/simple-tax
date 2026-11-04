@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  ActionsDialog,
+  ActionsMenu,
   BorderedTable,
   ConfirmDelete,
   DialogActions,
@@ -60,7 +60,7 @@ const COLUMNS = "minmax(0,1fr) minmax(0,1.2fr) 140px 150px";
 const COLUMNS_MD = "minmax(0,1fr) minmax(0,1fr) 120px 72px";
 const TYPE_LABEL: Record<EditableType, string> = { rent: "Rent relief", life: "Life assurance premium" };
 
-type Modal = { kind: "add" } | { kind: "edit"; relief: Relief } | { kind: "delete"; relief: Relief } | { kind: "actions"; relief: Relief } | null;
+type Modal = { kind: "add" } | { kind: "edit"; relief: Relief } | { kind: "delete"; relief: Relief } | null;
 
 function ReliefsPage() {
   const { years, taxYear, summary, cfg } = Route.useLoaderData();
@@ -131,6 +131,15 @@ function ReliefsPage() {
       </div>
     );
 
+  const reliefMenu = (r: Relief) => ({
+    title: "Relief actions",
+    subtitle: `${r.type} · ${taxYear}`,
+    actions: [
+      { label: "Edit relief", icon: "pen-line", onClick: () => setModal({ kind: "edit", relief: r }) },
+      { label: "Delete relief", icon: "trash-2", tone: "danger" as const, onClick: () => setModal({ kind: "delete", relief: r }) },
+    ],
+  });
+
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
@@ -177,9 +186,11 @@ function ReliefsPage() {
                   <span className="tabular-nums">{money(r.amount)}</span>
                   <div className="flex justify-end">
                     {r.editable ? (
-                      <Button variant="outline" size="sm" onClick={() => setModal({ kind: "actions", relief: r })} aria-label={`More actions for ${r.type}`}>
-                        More
-                      </Button>
+                      <ActionsMenu {...reliefMenu(r)}>
+                        <Button variant="outline" size="sm" aria-label={`More actions for ${r.type}`}>
+                          More
+                        </Button>
+                      </ActionsMenu>
                     ) : (
                       actions(r)
                     )}
@@ -193,9 +204,11 @@ function ReliefsPage() {
                   <div className="flex items-center justify-between gap-3">
                     <span className="truncate text-control font-semibold text-ink">{r.type}</span>
                     {r.editable ? (
-                      <Button variant="outline" className="w-[72px]" onClick={() => setModal({ kind: "actions", relief: r })} aria-label={`More actions for ${r.type}`}>
-                        More
-                      </Button>
+                      <ActionsMenu {...reliefMenu(r)}>
+                        <Button variant="outline" className="w-[72px]" aria-label={`More actions for ${r.type}`}>
+                          More
+                        </Button>
+                      </ActionsMenu>
                     ) : (
                       actions(r)
                     )}
@@ -227,18 +240,6 @@ function ReliefsPage() {
           close();
         }}
       />
-      {modal?.kind === "actions" && modal.relief.editable && (
-        <ActionsDialog
-          open
-          onOpenChange={(o) => !o && close()}
-          title="Relief actions"
-          subtitle={`${modal.relief.type} · ${taxYear}`}
-          actions={[
-            { label: "Edit relief", icon: "pen-line", onClick: () => setModal({ kind: "edit", relief: modal.relief }) },
-            { label: "Delete relief", icon: "trash-2", tone: "danger", onClick: () => setModal({ kind: "delete", relief: modal.relief }) },
-          ]}
-        />
-      )}
       <ConfirmDelete
         open={modal?.kind === "delete"}
         onOpenChange={(o) => !o && close()}
