@@ -77,7 +77,7 @@ function ExpensesPage() {
           <Field label="Paid to">
             <input name="vendor" required placeholder="Subcontractor name" className={inputClass} />
           </Field>
-          <Field label="Amount (₦)">
+          <Field label="Amount">
             <input name="amountNaira" required inputMode="decimal" placeholder="75000" className={inputClass} />
           </Field>
           <Field label="Category">

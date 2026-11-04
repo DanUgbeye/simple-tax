@@ -46,10 +46,10 @@ function EditIncome() {
           <Field label="Client">
             <input name="client" required placeholder="Acme Ltd" className={inputClass} defaultValue={row.client} />
           </Field>
-          <Field label="Gross amount (₦)" hint="The full amount that hit your account — before anything you paid out.">
+          <Field label="Gross amount" hint="The full amount that hit your account — before anything you paid out.">
             <input name="grossAmountNaira" required inputMode="decimal" className={inputClass} defaultValue={row.grossAmount / 100} />
           </Field>
-          <Field label="Withholding tax deducted (₦)" hint="If the client withheld WHT, put it here. It counts as tax already paid.">
+          <Field label="Withholding tax deducted" hint="If the client withheld WHT, put it here. It counts as tax already paid.">
             <input name="whtDeductedNaira" inputMode="decimal" className={inputClass} defaultValue={row.whtDeducted / 100} />
           </Field>
           <div className="sm:col-span-2">

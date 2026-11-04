@@ -18,6 +18,9 @@ dialogs beside each screen.
 
 ## 0 · Decisions needed from the user before building
 
+> **Status 2026-11-04:** the user said to carry on with the recommendations, so 0.1–0.3 are taken as
+> decided (Inter titles, 40/44 controls, Edit modals). 0.4 is still open.
+
 1. **Page title font:** the doc (§1, §6 PageHeader) says *IBM Plex Mono* titles, but the board and the
    Foundations spec use *Inter 600* titles with Plex Mono only for ALL-CAPS micro-labels. Recommend:
    follow the board (Inter titles).
@@ -51,20 +54,27 @@ dialogs beside each screen.
 
 ## 2 · Foundations (do first — everything depends on these)
 
-- [ ] **Fonts:** add `@fontsource/ibm-plex-mono` (500), add `--font-mono` in `@theme`, and add a `.label-mono`
+> **Done on `feat/design-alignment`** except where noted. `MetricStat` exists but no screen uses it yet;
+> the SummaryBands in §4 should.
+
+- [x] **Fonts:** add `@fontsource/ibm-plex-mono` (500), add `--font-mono` in `@theme`, and add a `.label-mono`
       utility (10px, 500, uppercase, tracking 1.2px, `muted-foreground`). Use it for metric labels, table heads,
-      the sidebar `MENU` label, eyebrows, and the recovery code.
-- [ ] **Missing tokens** in `apps/web/src/styles.css`: `--color-warning #B45309`, `--color-warning-tint #FDF3E2`.
-- [ ] **Type scale tokens** from the board: title 28, intro 16, body 14, control 13, caption 12, micro 10.
-- [ ] **Control sizes:** Button/Input/Select at 40px (desktop) / 44px (touch); radius 6; cards 8.
-- [ ] **Icons (D7):** nav uses icons outside the approved set (`layout-grid`, `arrow-up-right`, `arrow-down-right`).
+      the sidebar `MENU` label, eyebrows, and the recovery code. *(Utility added and used for `MENU`; apply it
+      to the other places as each screen is rebuilt.)*
+- [x] **Missing tokens** in `apps/web/src/styles.css`: `--color-warning #B45309`, `--color-warning-tint #FDF3E2`.
+- [x] **Type scale tokens** from the board: title 28, intro 16, body 14, control 13, caption 12, micro 10.
+- [x] **Control sizes:** Button/Input/Select at 40px (desktop) / 44px (touch); radius 6; cards 8.
+      *(Use the `h-control` utility; it switches to 44px on `pointer: coarse`. Cards use `rounded-card`.
+      The old `inputClass`/`buttonClass` helpers in `src/ui.tsx` still use emerald and 38px; delete them
+      as each screen moves to the library components.)*
+- [x] **Icons (D7):** nav uses icons outside the approved set (`layout-grid`, `arrow-up-right`, `arrow-down-right`).
       Use `layout-dashboard`, `banknote`, `receipt`, `briefcase`, `shield-check`, `download`, `settings`.
-- [ ] **Currency (D6):** add `formatMoney(kobo, currency)` to `packages/core/src/money.ts`, with the currency
+- [x] **Currency (D6):** add `formatMoney(kobo, currency)` to `packages/core/src/money.ts`, with the currency
       taken from the active profile. In the app `formatNaira` is used in only two places: the `Money` component in
       `apps/web/src/ui.tsx` (which every amount goes through) and one string in `routes/_app/settings.tsx`.
       `scripts/check-tax.ts` can keep `formatNaira`. Remove hard-coded "₦" from labels.
-- [ ] **Two-tier figure component** (`MetricStat`): big digits, with the currency symbol and decimal suffix at about 45% size in secondary.
-- [ ] **PageHeader:** remove breadcrumbs ("no breadcrumbs" rule), title + description stacked, actions on
+- [x] **Two-tier figure component** (`MetricStat`): big digits, with the currency symbol and decimal suffix at about 45% size in secondary.
+- [x] **PageHeader:** remove breadcrumbs ("no breadcrumbs" rule), title + description stacked, actions on
       the right (year select + primary CTA). On mobile: the year select + CTA row goes below the header.
 
 ## 3 · Access & data protection (doc §3 — currently a stub)

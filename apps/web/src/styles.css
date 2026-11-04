@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "@fontsource-variable/inter";
+@import "@fontsource/ibm-plex-mono/500.css";
 
 /*
  * SimpleTax design tokens — docs/flows-and-ui.md §1, mirrored on the
@@ -28,6 +29,9 @@
   --input: #e4e4e7;
   --ring: #2454db;
   --radius: 0.375rem;
+  /* Controls: 40px desktop, 44px on touch (see the h-control utility). */
+  --control-height: 40px;
+  --control-height-touch: 44px;
   --sidebar: #ffffff;
   --sidebar-foreground: #606068;
   --sidebar-primary: #2454db;
@@ -41,6 +45,21 @@
 
 @theme inline {
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  /* Plex Mono is for ALL-CAPS micro-labels and codes only; titles stay Inter. */
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  /* Type scale (board Foundations). */
+  --text-title: 28px;
+  --text-title--line-height: 34px;
+  --text-intro: 16px;
+  --text-intro--line-height: 24px;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-control: 13px;
+  --text-control--line-height: 18px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-micro: 10px;
+  --text-micro--line-height: 14px;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -77,10 +96,14 @@
   --color-action-tint: #edf2fd;
   --color-danger: #d92d20;
   --color-danger-tint: #fef0ef;
+  --color-warning: #b45309;
+  --color-warning-tint: #fdf3e2;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  /* Cards and bordered tables. */
+  --radius-card: 8px;
 }
 
 @layer base {
@@ -89,6 +112,25 @@
   }
   body {
     @apply bg-background font-sans text-foreground antialiased;
+  }
+}
+
+/* Mono micro-label: metric labels, table heads, MENU, eyebrows. */
+@utility label-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  line-height: var(--text-micro--line-height);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--muted-foreground);
+}
+
+/* Control height: 40px, 44px when the main pointer is coarse (touch). */
+@utility h-control {
+  height: var(--control-height);
+  @media (pointer: coarse) {
+    height: var(--control-height-touch);
   }
 }
 

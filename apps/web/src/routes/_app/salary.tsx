@@ -53,19 +53,19 @@ function SalaryPage() {
           <Field label="Period" hint="e.g. Jan 2026, or FY2026">
             <input name="periodLabel" required placeholder="FY2026" className={inputClass} />
           </Field>
-          <Field label="Gross pay (₦)">
+          <Field label="Gross pay">
             <input name="grossPayNaira" required inputMode="decimal" className={inputClass} />
           </Field>
-          <Field label="PAYE deducted (₦)" hint="From your payslip">
+          <Field label="PAYE deducted" hint="From your payslip">
             <input name="payeDeductedNaira" inputMode="decimal" placeholder="0" className={inputClass} defaultValue="0" />
           </Field>
-          <Field label="Pension (₦)" hint="Your own contribution">
+          <Field label="Pension" hint="Your own contribution">
             <input name="pensionNaira" inputMode="decimal" placeholder="0" className={inputClass} defaultValue="0" />
           </Field>
-          <Field label="NHF (₦)">
+          <Field label="NHF">
             <input name="nhfNaira" inputMode="decimal" placeholder="0" className={inputClass} defaultValue="0" />
           </Field>
-          <Field label="NHIS (₦)">
+          <Field label="NHIS">
             <input name="nhisNaira" inputMode="decimal" placeholder="0" className={inputClass} defaultValue="0" />
           </Field>
           <div className="sm:col-span-2">

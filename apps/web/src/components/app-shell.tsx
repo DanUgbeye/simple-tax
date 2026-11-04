@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Link, useMatches, useNavigate } from "@tanstack/react-router";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -19,16 +19,17 @@ import {
 } from "@/components/ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AppIcon } from "./app-icon";
-import { getSession, lock, type Profile } from "@/lib/auth";
+import { lock } from "@/lib/auth";
+import { ProfileProvider, useProfile } from "@/lib/profile-context";
 
 /**
  * AppShell — sidenav layout (D1): fixed 240px sidebar on desktop, Sheet on
  * mobile (via the sidebar primitive's collapsible="offcanvas" default).
  */
 const NAV = [
-  { to: "/", label: "Overview", icon: "layout-grid" },
-  { to: "/income", label: "Side income", icon: "arrow-up-right" },
-  { to: "/expenses", label: "Expenses", icon: "arrow-down-right" },
+  { to: "/", label: "Overview", icon: "layout-dashboard" },
+  { to: "/income", label: "Side income", icon: "banknote" },
+  { to: "/expenses", label: "Expenses", icon: "receipt" },
   { to: "/salary", label: "Salary", icon: "briefcase" },
   // TODO: /settings currently hosts Reliefs; split into /reliefs + /settings.
   { to: "/settings", label: "Reliefs", icon: "shield-check" },
@@ -50,9 +51,7 @@ function Brand() {
 
 function IdentityFooter() {
   const navigate = useNavigate();
-  // Loaded after mount: the stub session is client-only memory state.
-  const [profile, setProfile] = useState<Profile | null>(null);
-  useEffect(() => setProfile(getSession()), []);
+  const profile = useProfile();
 
   return (
     <div className="flex items-center gap-2.5 p-3">
@@ -95,6 +94,7 @@ function IdentityFooter() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
+    <ProfileProvider>
     <SidebarProvider>
       <Sidebar>
         <SidebarHeader className="p-0">
@@ -104,6 +104,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
+            <p className="label-mono px-2 pb-2 group-data-[collapsible=icon]:hidden">Menu</p>
             <SidebarGroupContent>
               <SidebarMenu className="gap-1">
                 {NAV.map((item) => (
@@ -126,6 +127,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {children}
       </SidebarInset>
     </SidebarProvider>
+    </ProfileProvider>
   );
 }
 

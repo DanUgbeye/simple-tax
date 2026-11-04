@@ -2,7 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { api } from "../../api";
 import { Card, Field, YearPicker, inputClass, buttonClass, Empty } from "../../ui";
 import { useFormSubmit } from "../../forms";
-import { hasConfig, getConfig, formatNaira } from "@simple-tax/core";
+import { hasConfig, getConfig, formatMoney } from "@simple-tax/core";
+import { useCurrency } from "@/lib/profile-context";
 
 export const Route = createFileRoute("/_app/settings")({
   validateSearch: (search: Record<string, unknown>) => {
@@ -24,6 +25,7 @@ export const Route = createFileRoute("/_app/settings")({
 function SettingsPage() {
   const data = Route.useLoaderData();
   const submit = useFormSubmit();
+  const currency = useCurrency();
 
   return (
     <div className="space-y-6">
@@ -46,14 +48,14 @@ function SettingsPage() {
           className="grid gap-4 sm:grid-cols-2"
         >
           <Field
-            label="Annual rent paid (₦)"
+            label="Annual rent paid"
             hint={data.cfg
-              ? `Relief is ${(data.cfg.rentRelief.rateOfAnnualRent * 100).toFixed(0)}% of this, capped at ${formatNaira(data.cfg.rentRelief.capKobo)}.`
+              ? `Relief is ${(data.cfg.rentRelief.rateOfAnnualRent * 100).toFixed(0)}% of this, capped at ${formatMoney(data.cfg.rentRelief.capKobo, currency)}.`
               : `No bracket file for ${data.taxYear} yet — this is stored and will apply once you add one.`}
           >
             <input name="annualRent" inputMode="decimal" defaultValue={data.settings.annualRent / 100} className={inputClass} />
           </Field>
-          <Field label="Life assurance premiums (₦)">
+          <Field label="Life assurance premiums">
             <input name="lifeAssurance" inputMode="decimal" defaultValue={data.settings.lifeAssurance / 100} className={inputClass} />
           </Field>
           <div className="sm:col-span-2">

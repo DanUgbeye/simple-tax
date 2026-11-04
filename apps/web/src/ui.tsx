@@ -1,9 +1,10 @@
-import { formatNaira } from "@simple-tax/core";
+import { formatMoney } from "@simple-tax/core";
 import type { ReactNode } from "react";
+import { useCurrency } from "@/lib/profile-context";
 import { Link } from "@tanstack/react-router";
 
 export function Money({ kobo, className = "" }: { kobo: number; className?: string }) {
-  return <span className={`tabular-nums ${className}`}>{formatNaira(kobo)}</span>;
+  return <span className={`tabular-nums ${className}`}>{formatMoney(kobo, useCurrency())}</span>;
 }
 
 export function Card({ title, children, right }: { title?: string; children: ReactNode; right?: ReactNode }) {

@@ -60,7 +60,7 @@ function EditExpense() {
           <Field label="Paid to">
             <input name="vendor" required placeholder="Subcontractor name" className={inputClass} defaultValue={row.vendor} />
           </Field>
-          <Field label="Amount (₦)">
+          <Field label="Amount">
             <input name="amountNaira" required inputMode="decimal" className={inputClass} defaultValue={row.amount / 100} />
           </Field>
           <Field label="Category">

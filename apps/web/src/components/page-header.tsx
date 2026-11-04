@@ -1,31 +1,26 @@
 import type { ReactNode } from "react";
 
-/** PageHeader — breadcrumb caps, title, description, actions (inventory §6). */
+/**
+ * PageHeader — title + description stacked, actions (year select, primary
+ * CTA) on the right. No breadcrumbs (doc §6). On mobile the actions drop to
+ * their own row below the title.
+ */
 export function PageHeader({
-  crumbs,
   title,
   description,
   actions,
 }: {
-  crumbs?: string[];
   title: string;
   description?: string;
   actions?: ReactNode;
 }) {
   return (
-    <div className="space-y-2">
-      {crumbs && crumbs.length > 0 && (
-        <p className="text-[11px] font-medium uppercase tracking-widest text-muted-foreground">
-          {crumbs.join(" / ")}
-        </p>
-      )}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
-          {description && <p className="text-sm text-muted-foreground">{description}</p>}
-        </div>
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
+    <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <div className="min-w-0 space-y-1">
+        <h1 className="text-title font-semibold tracking-tight text-ink">{title}</h1>
+        {description && <p className="text-intro text-muted-foreground">{description}</p>}
       </div>
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }

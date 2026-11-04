@@ -50,19 +50,19 @@ function EditSalary() {
           <Field label="Period" hint="e.g. Jan 2026, or FY2026">
             <input name="periodLabel" required placeholder="FY2026" className={inputClass} defaultValue={row.periodLabel} />
           </Field>
-          <Field label="Gross pay (₦)">
+          <Field label="Gross pay">
             <input name="grossPayNaira" required inputMode="decimal" className={inputClass} defaultValue={row.grossPay / 100} />
           </Field>
-          <Field label="PAYE deducted (₦)" hint="From your payslip">
+          <Field label="PAYE deducted" hint="From your payslip">
             <input name="payeDeductedNaira" inputMode="decimal" className={inputClass} defaultValue={row.payeDeducted / 100} />
           </Field>
-          <Field label="Pension (₦)" hint="Your own contribution">
+          <Field label="Pension" hint="Your own contribution">
             <input name="pensionNaira" inputMode="decimal" className={inputClass} defaultValue={row.pension / 100} />
           </Field>
-          <Field label="NHF (₦)">
+          <Field label="NHF">
             <input name="nhfNaira" inputMode="decimal" className={inputClass} defaultValue={row.nhf / 100} />
           </Field>
-          <Field label="NHIS (₦)">
+          <Field label="NHIS">
             <input name="nhisNaira" inputMode="decimal" className={inputClass} defaultValue={row.nhis / 100} />
           </Field>
           <div className="sm:col-span-3">

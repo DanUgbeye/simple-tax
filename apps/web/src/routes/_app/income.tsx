@@ -59,10 +59,10 @@ function IncomePage() {
           <Field label="Client">
             <input name="client" required placeholder="Acme Ltd" className={inputClass} />
           </Field>
-          <Field label="Gross amount (₦)" hint="The full amount that hit your account — before anything you paid out.">
+          <Field label="Gross amount" hint="The full amount that hit your account — before anything you paid out.">
             <input name="grossAmountNaira" required inputMode="decimal" placeholder="150000" className={inputClass} />
           </Field>
-          <Field label="Withholding tax deducted (₦)" hint="If the client withheld WHT, put it here. It counts as tax already paid.">
+          <Field label="Withholding tax deducted" hint="If the client withheld WHT, put it here. It counts as tax already paid.">
             <input name="whtDeductedNaira" inputMode="decimal" placeholder="0" className={inputClass} defaultValue="0" />
           </Field>
           <div className="sm:col-span-2">
