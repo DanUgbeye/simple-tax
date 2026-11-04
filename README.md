@@ -129,7 +129,7 @@ layout problem.
 | `pnpm db:generate` | regenerate migrations after editing `packages/db/src/schema.ts` |
 | `pnpm db:migrate` | apply migrations to `data/simple-tax.db` |
 | `pnpm check:tax` | run the tax engine against a worked example |
-| `pnpm --filter @simple-tax/api build && pnpm exec tsx scripts/check-api.mts [old.db] [uploads.tgz]` | 45 end-to-end API checks in a throwaway data folder (optionally seeded with a pre-profiles database) |
+| `pnpm --filter @simple-tax/api build && pnpm exec tsx scripts/check-api.mts [old.db] [uploads.tgz]` | 45 end-to-end API checks in a throwaway data folder (49 when seeded with a pre-profiles database, which also tests the migration and import) |
 
 ## Editing
 

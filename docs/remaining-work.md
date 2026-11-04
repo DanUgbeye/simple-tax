@@ -18,7 +18,7 @@ Rules and as-built notes live in `docs/flows-and-ui.md` (v0.3, decisions D13–D
 - **Behaviour:** session-wide year, in-app receipt preview, delete confirms (no undo, D16),
   load-failure Retry and loading skeletons.
 - **Checks:** `pnpm typecheck && pnpm lint && pnpm build && pnpm check:tax` pass;
-  `scripts/check-api.mts` runs 45 end-to-end API checks (including migrating a copy of a
+  `scripts/check-api.mts` runs 45 end-to-end API checks (49 when seeded with a copy of a
   pre-profiles database).
 
 ## Still open
