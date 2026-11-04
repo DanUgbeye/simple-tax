@@ -1,4 +1,4 @@
-import type { Expense, Income } from "@simple-tax/core";
+import type { Employment, Expense, Income } from "@simple-tax/core";
 
 /** Re-sends a payout's current values (used to attach more receipts). */
 export function incomeFields(p: Income) {
@@ -44,3 +44,20 @@ export const CATEGORY_LABEL: Record<string, string> = {
   "bank charges": "Bank charges",
   other: "Other",
 };
+
+/** Re-sends a payslip's current values (used to attach more proof). */
+export function salaryFields(s: Employment) {
+  return {
+    taxYear: String(s.taxYear),
+    employer: s.employer,
+    periodLabel: s.periodLabel,
+    grossPayNaira: String(s.grossPay / 100),
+    payeDeductedNaira: String(s.payeDeducted / 100),
+    pensionNaira: String(s.pension / 100),
+    nhfNaira: String(s.nhf / 100),
+    nhisNaira: String(s.nhis / 100),
+    notes: s.notes ?? "",
+  };
+}
+
+export const payslipNet = (s: Employment) => s.grossPay - s.payeDeducted;
