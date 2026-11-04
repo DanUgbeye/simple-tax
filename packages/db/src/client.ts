@@ -1,5 +1,7 @@
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
 import * as schema from "./schema.js";
@@ -32,3 +34,19 @@ export function createDb(dataDir: string) {
 }
 
 export type Db = ReturnType<typeof createDb>;
+
+/**
+ * Applies pending migrations. The API calls this on startup so a local
+ * install upgrades itself; `pnpm db:migrate` does the same from the CLI.
+ */
+export function migrateDb(dataDir: string) {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const folder = [path.join(here, "drizzle"), path.join(here, "..", "drizzle")].find((p) => fs.existsSync(path.join(p, "meta", "_journal.json")));
+  if (!folder) throw new Error("Migrations folder not found next to @simple-tax/db.");
+  migrate(drizzle(getSqlite(dataDir)), { migrationsFolder: folder });
+}
+
+/** Raw handle for maintenance work (legacy import, backup) that drizzle can't express. */
+export function rawSqlite(dataDir: string): Database.Database {
+  return getSqlite(dataDir);
+}

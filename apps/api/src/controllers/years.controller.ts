@@ -2,6 +2,11 @@ import { Controller, Get, HttpCode, Param, Query } from "@nestjs/common";
 import { routes } from "@simple-tax/registry";
 import { ZodPipe } from "../zod.pipe";
 import { RecordsService } from "../records.service";
+import { CurrentSession, type Session } from "../sessions";
+
+const option = (r: { id: number; date: string; client: string; grossAmount: number; taxYear: number }) => ({
+  id: r.id, date: r.date, client: r.client, grossAmount: r.grossAmount, taxYear: r.taxYear,
+});
 
 @Controller()
 export class YearsController {
@@ -9,28 +14,25 @@ export class YearsController {
 
   @Get(routes.listYears.path)
   @HttpCode(200)
-  list() {
-    return { years: this.records.availableYears() };
+  list(@CurrentSession() s: Session) {
+    return { years: this.records.availableYears(s) };
   }
 
-  /** Every income row across all years, for resolving cross-year links. */
+  /** Every payout across all years, for resolving cross-year links. */
   @Get(routes.allIncomes.path)
   @HttpCode(200)
-  allIncomes() {
-    return [...this.records.incomeLookup().values()].map((r) => ({
-      id: r.id, date: r.date, client: r.client, grossAmount: r.grossAmount, taxYear: r.taxYear,
-    }));
+  allIncomes(@CurrentSession() s: Session) {
+    return this.records.incomeList(s).map(option);
   }
 
-  /** Options for the "against which job?" dropdown. */
   @Get(routes.listLinkOptions.path)
   @HttpCode(200)
   linkOptions(
-    @Param(new ZodPipe(routes.listLinkOptions.params)) params: { year: number },
-    @Query(new ZodPipe(routes.listLinkOptions.query)) query: { keepLinkedId?: number },
+    @CurrentSession() s: Session,
+    @Param(new ZodPipe(routes.listLinkOptions.params)) p: { year: number },
+    @Query(new ZodPipe(routes.listLinkOptions.query)) q: { keepLinkedId?: number },
   ) {
-    return this.records.linkOptions(params.year, query.keepLinkedId).map((r) => ({
-      id: r.id, date: r.date, client: r.client, grossAmount: r.grossAmount, taxYear: r.taxYear,
-    }));
+    const all = this.records.incomeList(s);
+    return all.filter((r) => r.taxYear === p.year || r.id === q.keepLinkedId).map(option);
   }
 }

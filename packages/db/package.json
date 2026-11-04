@@ -12,7 +12,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && cp -r drizzle dist/drizzle",
+    "build": "tsc -p tsconfig.build.json && rm -rf dist/drizzle && cp -r drizzle dist/drizzle",
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "generate": "drizzle-kit generate",
     "typecheck": "tsc --noEmit",

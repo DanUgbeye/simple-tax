@@ -8,6 +8,13 @@
       "when": 1787157509287,
       "tag": "0000_omniscient_pride",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1793808433422,
+      "tag": "0001_profiles_encrypted_records",
+      "breakpoints": true
     }
   ]
 }

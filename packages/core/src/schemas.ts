@@ -8,11 +8,14 @@ import { z } from "zod";
 const kobo = z.int().nonnegative();
 const isoDate = z.iso.date();
 
+export const EmploymentTypes = ["full-time", "part-time", "contract", "other"] as const;
+
 export const EmploymentSchema = z.object({
   id: z.int().positive(),
   taxYear: z.int(),
   employer: z.string(),
   periodLabel: z.string(),
+  employmentType: z.enum(EmploymentTypes),
   grossPay: kobo,
   payeDeducted: kobo,
   pension: kobo,
@@ -35,8 +38,10 @@ export const ExpenseSchema = z.object({
   id: z.int().positive(),
   date: isoDate,
   taxYear: z.int(),
-  vendor: z.string(),
-  description: z.string().nullable(),
+  /** What the cost was for (required on the board's form). */
+  description: z.string(),
+  /** Who was paid · optional. */
+  vendor: z.string().nullable(),
   amount: kobo,
   category: z.string(),
   /** Linked job (cost of sale) or null for a general overhead. */
@@ -51,10 +56,46 @@ export const AttachmentSchema = z.object({
   sizeBytes: z.int(),
 });
 
-export const YearSettingsSchema = z.object({
+/**
+ * Reliefs the profile claims for a year. Pension/NHF/NHIS on payslips are
+ * counted automatically; these rows are on top of that.
+ *   rent              amount = annual rent paid (relief = rate × rent, capped)
+ *   life_assurance    premiums paid
+ *   pension/nhf/nhis  contributions not already on a payslip
+ *   mortgage_interest interest on a loan for an owner-occupied home
+ */
+export const ReliefTypes = ["rent", "life_assurance", "pension", "nhf", "nhis", "mortgage_interest"] as const;
+export type ReliefType = (typeof ReliefTypes)[number];
+
+export const ReliefSchema = z.object({
+  id: z.int().positive(),
   taxYear: z.int(),
-  annualRent: kobo,
-  lifeAssurance: kobo,
+  type: z.enum(ReliefTypes),
+  detail: z.string(),
+  amount: kobo,
+  expenseId: z.int().positive().nullable(),
+});
+
+export const ExportSchema = z.object({
+  id: z.int().positive(),
+  createdAt: z.string(),
+  years: z.array(z.int()),
+  includeReceipts: z.boolean(),
+  status: z.enum(["generating", "ready", "failed"]),
+  sizeBytes: z.int().nullable(),
+  error: z.string().nullable(),
+});
+
+export const ProfileSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  businessName: z.string().nullable(),
+  currency: z.string(),
+  hasHint: z.boolean(),
+});
+
+export const SessionProfileSchema = ProfileSchema.extend({
+  autoLockMinutes: z.int(),
 });
 
 /** An income row enriched with its costs, whatever year those costs fall in. */
@@ -90,6 +131,7 @@ export const TaxResultSchema = z.object({
 
   statutoryDeductions: kobo,
   rentRelief: kobo,
+  otherReliefs: kobo,
   totalReliefs: kobo,
 
   taxableIncome: kobo,
@@ -106,7 +148,9 @@ export const YearSummarySchema = z.object({
   incomes: z.array(IncomeWithCostsSchema),
   expenses: z.array(ExpenseSchema),
   salary: z.array(EmploymentSchema),
-  settings: YearSettingsSchema,
+  reliefs: z.array(ReliefSchema),
+  /** When this profile confirmed the year's bands; null if never. */
+  taxReviewedAt: z.string().nullable(),
   linkedExpensesTotal: kobo,
   overheadExpensesTotal: kobo,
   tax: TaxResultSchema,
@@ -132,7 +176,10 @@ export type Employment = z.infer<typeof EmploymentSchema>;
 export type Income = z.infer<typeof IncomeSchema>;
 export type Expense = z.infer<typeof ExpenseSchema>;
 export type Attachment = z.infer<typeof AttachmentSchema>;
-export type YearSettings = z.infer<typeof YearSettingsSchema>;
+export type Relief = z.infer<typeof ReliefSchema>;
+export type ExportRecord = z.infer<typeof ExportSchema>;
+export type Profile = z.infer<typeof ProfileSchema>;
+export type SessionProfile = z.infer<typeof SessionProfileSchema>;
 export type IncomeWithCosts = z.infer<typeof IncomeWithCostsSchema>;
 export type TaxResultDto = z.infer<typeof TaxResultSchema>;
 export type YearSummary = z.infer<typeof YearSummarySchema>;

@@ -31,6 +31,8 @@ export type TaxInputs = {
   whtAlreadyPaid: number;
   /** Reliefs */
   annualRent: number;
+  /** Interest on a mortgage for an owner-occupied home. */
+  mortgageInterest?: number;
 };
 
 export type BandCharge = {
@@ -57,6 +59,8 @@ export type TaxResult = {
 
   statutoryDeductions: number;
   rentRelief: number;
+  /** Mortgage interest on an owner-occupied home. */
+  otherReliefs: number;
   totalReliefs: number;
 
   taxableIncome: number;
@@ -125,7 +129,8 @@ export function computeTax(input: TaxInputs): TaxResult {
     ? Math.min(Math.round(input.annualRent * cfg.rentRelief.rateOfAnnualRent), cfg.rentRelief.capKobo)
     : 0;
 
-  const totalReliefs = statutoryDeductions + rentRelief;
+  const mortgageInterest = input.mortgageInterest ?? 0;
+  const totalReliefs = statutoryDeductions + rentRelief + mortgageInterest;
   const taxableIncome = Math.max(0, totalIncome - totalReliefs);
 
   const bandCharges = applyBands(taxableIncome, cfg.bands as Band[]);
@@ -147,6 +152,7 @@ export function computeTax(input: TaxInputs): TaxResult {
     totalIncome,
     statutoryDeductions,
     rentRelief,
+    otherReliefs: mortgageInterest,
     totalReliefs,
     taxableIncome,
     bandCharges,
@@ -173,6 +179,7 @@ function withoutConfig(input: TaxInputs): TaxResult {
     totalIncome,
     statutoryDeductions: 0,
     rentRelief: 0,
+    otherReliefs: 0,
     totalReliefs: 0,
     taxableIncome: 0,
     bandCharges: [],

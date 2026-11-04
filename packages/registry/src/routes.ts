@@ -5,10 +5,15 @@ import {
   ExpenseSchema,
   EmploymentSchema,
   AttachmentSchema,
-  YearSettingsSchema,
   YearSummarySchema,
   ReceiptGroupSchema,
   ExpenseCategories,
+  EmploymentTypes,
+  ReliefSchema,
+  ReliefTypes,
+  ExportSchema,
+  ProfileSchema,
+  SessionProfileSchema,
 } from "@simple-tax/core";
 
 /**
@@ -22,6 +27,25 @@ import {
  */
 
 const yearParam = z.object({ year: z.coerce.number().int() });
+const profileParam = z.object({ id: z.string().min(1) });
+const ok = z.object({ ok: z.literal(true) });
+const passcode = z.string().regex(/^\d{6}$/, "Passcode must be 6 digits.");
+const backupPreview = z.object({
+  createdAt: z.string(),
+  profileName: z.string(),
+  years: z.array(z.int()),
+  counts: z.object({ income: z.int(), expenses: z.int(), salary: z.int(), reliefs: z.int(), receipts: z.int() }),
+});
+
+function reliefBody() {
+  return z.object({
+    taxYear: z.coerce.number().int(),
+    type: z.enum(ReliefTypes),
+    detail: z.string().trim().max(200).default(""),
+    amountNaira: z.coerce.number().min(0),
+    expenseId: z.coerce.number().int().positive().nullable().default(null),
+  });
+}
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 
 export type RouteDef = {
@@ -165,21 +189,39 @@ export const routes = {
   },
 
   // ---- reliefs --------------------------------------------------------------
-  getSettings: {
+  listReliefs: {
     method: "GET",
-    path: "/years/:year/settings",
+    path: "/years/:year/reliefs",
     params: yearParam,
-    response: YearSettingsSchema,
+    response: z.array(ReliefSchema),
   },
-  saveSettings: {
+  createRelief: {
+    method: "POST",
+    path: "/reliefs",
+    body: reliefBody(),
+    response: ReliefSchema,
+  },
+  updateRelief: {
     method: "PUT",
-    path: "/years/:year/settings",
+    path: "/reliefs/:id",
+    params: idParam,
+    body: reliefBody(),
+    response: ReliefSchema,
+  },
+  deleteRelief: {
+    method: "DELETE",
+    path: "/reliefs/:id",
+    params: idParam,
+    response: ok,
+  },
+
+  // ---- tax band review ----------------------------------------------------------
+  saveTaxReview: {
+    method: "PUT",
+    path: "/years/:year/tax-review",
     params: yearParam,
-    body: z.object({
-      annualRentNaira: z.coerce.number().min(0),
-      lifeAssuranceNaira: z.coerce.number().min(0),
-    }),
-    response: YearSettingsSchema,
+    body: z.object({ reviewed: z.boolean() }),
+    response: z.object({ taxYear: z.int(), reviewedAt: z.string().nullable() }),
   },
 
   // ---- attachments -----------------------------------------------------------
@@ -213,6 +255,145 @@ export const routes = {
     response: z.array(IncomeSchema.pick({ id: true, date: true, client: true, grossAmount: true, taxYear: true })),
   },
 
+  // ---- profiles & sessions (public: the lock screen runs before unlock) ---------
+  listProfiles: {
+    method: "GET",
+    path: "/profiles",
+    response: z.array(ProfileSchema),
+  },
+  createProfile: {
+    method: "POST",
+    path: "/profiles",
+    body: z.object({
+      name: z.string().trim().min(1).max(80),
+      businessName: z.string().trim().max(80).optional().transform((v) => v || null),
+      currency: z.enum(["NGN", "USD", "GBP", "EUR"]),
+      passcode: passcode,
+      hint: z.string().trim().max(120).optional().transform((v) => v || null),
+      /** Shown to the user before saving; generated in the browser. */
+      recoveryCode: z.string(),
+    }),
+    response: z.object({ sessionId: z.string(), profile: SessionProfileSchema }),
+  },
+  getHint: {
+    method: "GET",
+    path: "/profiles/:id/hint",
+    params: profileParam,
+    response: z.object({ hint: z.string().nullable() }),
+  },
+  unlock: {
+    method: "POST",
+    path: "/sessions",
+    body: z.object({ profileId: z.string(), passcode: z.string() }),
+    response: z.object({ sessionId: z.string(), profile: SessionProfileSchema }),
+  },
+  recover: {
+    method: "POST",
+    path: "/sessions/recover",
+    body: z.object({ profileId: z.string(), recoveryCode: z.string(), newPasscode: passcode }),
+    response: z.object({ sessionId: z.string(), profile: SessionProfileSchema }),
+  },
+  lock: {
+    method: "POST",
+    path: "/sessions/lock",
+    response: ok,
+  },
+  getSession: {
+    method: "GET",
+    path: "/session",
+    response: SessionProfileSchema,
+  },
+
+  // ---- signed-in profile settings ----------------------------------------------
+  updateProfile: {
+    method: "PUT",
+    path: "/profile",
+    body: z.object({
+      name: z.string().trim().min(1).max(80).optional(),
+      businessName: z.string().trim().max(80).nullable().optional(),
+      currency: z.enum(["NGN", "USD", "GBP", "EUR"]).optional(),
+      hint: z.string().trim().max(120).nullable().optional(),
+      autoLockMinutes: z.union([z.literal(0), z.literal(1), z.literal(5), z.literal(10), z.literal(30)]).optional(),
+    }),
+    response: SessionProfileSchema,
+  },
+  changePasscode: {
+    method: "POST",
+    path: "/profile/passcode",
+    body: z.object({ current: z.string(), next: passcode }),
+    response: ok,
+  },
+  revealRecoveryCode: {
+    method: "POST",
+    path: "/profile/recovery-code",
+    body: z.object({ passcode: z.string() }),
+    response: z.object({ recoveryCode: z.string() }),
+  },
+  regenerateRecoveryCode: {
+    method: "POST",
+    path: "/profile/recovery-code/regenerate",
+    body: z.object({ passcode: z.string() }),
+    response: z.object({ recoveryCode: z.string() }),
+  },
+  resetRecords: {
+    method: "POST",
+    path: "/profile/reset",
+    body: z.object({ passcode: z.string() }),
+    response: ok,
+  },
+  deleteProfile: {
+    method: "POST",
+    path: "/profile/delete",
+    body: z.object({ passcode: z.string(), name: z.string() }),
+    response: ok,
+  },
+  storageUsage: {
+    method: "GET",
+    path: "/profile/storage",
+    response: z.object({ bytes: z.int(), records: z.int(), files: z.int() }),
+  },
+
+  // ---- backup & restore ------------------------------------------------------------
+  previewBackup: {
+    method: "POST",
+    path: "/backup/preview",
+    fields: z.object({}),
+    files: { name: "files", multiple: false },
+    response: backupPreview,
+  },
+  restoreBackup: {
+    method: "POST",
+    path: "/backup/restore",
+    fields: z.object({ passcode: z.string() }),
+    files: { name: "files", multiple: false },
+    response: backupPreview,
+  },
+
+  // ---- exports ----------------------------------------------------------------------
+  listExports: {
+    method: "GET",
+    path: "/exports",
+    response: z.array(ExportSchema),
+  },
+  createExport: {
+    method: "POST",
+    path: "/exports",
+    body: z.object({ years: z.array(z.int()).min(1).max(20), includeReceipts: z.boolean() }),
+    response: ExportSchema,
+  },
+  retryExport: {
+    method: "POST",
+    path: "/exports/:id/retry",
+    params: idParam,
+    response: ExportSchema,
+  },
+  deleteExport: {
+    method: "DELETE",
+    path: "/exports/:id",
+    params: idParam,
+    response: ok,
+  },
+
   // ---- export -----------------------------------------------------------------
   listReceiptGroups: {
     method: "GET",
@@ -235,11 +416,11 @@ function incomeFields() {
 function expenseFields() {
   return z.object({
     date: z.iso.date(),
-    vendor: z.string().min(1),
-    description: z.string().optional().transform((v) => v?.trim() || null),
+    description: z.string().trim().min(1),
+    vendor: z.string().optional().transform((v) => v?.trim() || null),
     amountNaira: z.coerce.number().min(0),
     category: z.enum(ExpenseCategories).default("other"),
-    incomeId: z.coerce.number().int().positive().nullable().default(null),
+    incomeId: z.preprocess((v) => (v === "" || v == null ? null : v), z.coerce.number().int().positive().nullable()),
   });
 }
 
@@ -248,6 +429,7 @@ function salaryFields() {
     taxYear: z.coerce.number().int(),
     employer: z.string().min(1),
     periodLabel: z.string().min(1),
+    employmentType: z.enum(EmploymentTypes).default("full-time"),
     grossPayNaira: z.coerce.number().min(0),
     payeDeductedNaira: z.coerce.number().min(0).default(0),
     pensionNaira: z.coerce.number().min(0).default(0),

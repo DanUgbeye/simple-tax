@@ -1,86 +1,66 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Post, Put, UploadedFiles, UseInterceptors } from "@nestjs/common";
-import { FilesInterceptor } from "@nestjs/platform-express";
-import { eq } from "drizzle-orm";
-import { income as incomeTable } from "@simple-tax/db";
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Post, Put, UploadedFiles, UseInterceptors } from "@nestjs/common";
 import { toKobo } from "@simple-tax/core";
 import { routes, routeFieldSchemas } from "@simple-tax/registry";
 import { ZodPipe } from "../zod.pipe";
-import { RecordsService, toIncomeDto } from "../records.service";
+import { RecordsService } from "../records.service";
+import { CurrentSession, type Session } from "../sessions";
+import { filesOf, upload, validDate } from "./uploads";
 
-type IncomeFields = {
-  date: string;
-  client: string;
-  description: string | null;
-  grossAmountNaira: number;
-  whtDeductedNaira: number;
-};
+type IncomeFields = { date: string; client: string; description: string | null; grossAmountNaira: number; whtDeductedNaira: number };
 
-function filesOf(files: Express.Multer.File[] = []) {
-  return files.map((f) => ({ buffer: f.buffer, name: f.originalname, mimeType: f.mimetype }));
-}
+const data = (b: IncomeFields) => ({
+  date: validDate(b.date), client: b.client, description: b.description, grossAmount: toKobo(b.grossAmountNaira), whtDeducted: toKobo(b.whtDeductedNaira),
+});
 
-/**
- * Each handler validates its inputs against the matching registry schema, so
- * the wire format here and the client's expectations can't drift.
- */
 @Controller()
 export class IncomeController {
   constructor(private readonly records: RecordsService) {}
 
   @Get(routes.listIncome.path)
   @HttpCode(200)
-  list(@Param(new ZodPipe(routes.listIncome.params)) params: { year: number }) {
-    return this.records.incomeWithCosts(params.year);
+  list(@CurrentSession() s: Session, @Param(new ZodPipe(routes.listIncome.params)) p: { year: number }) {
+    return this.records.incomeWithCosts(s, p.year);
+  }
+
+  @Get(routes.getIncome.path)
+  @HttpCode(200)
+  get(@CurrentSession() s: Session, @Param(new ZodPipe(routes.getIncome.params)) p: { id: number }) {
+    return this.records.income(s, p.id);
   }
 
   @Post(routes.createIncome.path)
-  @UseInterceptors(FilesInterceptor("files"))
-  async create(
-    @Body(new ZodPipe(routeFieldSchemas.createIncome)) body: IncomeFields,
-    @UploadedFiles() files?: Express.Multer.File[],
-  ) {
-    if (!body.date || Number.isNaN(Date.parse(body.date))) throw new BadRequestException(`Bad date: ${body.date}`);
-    const taxYear = Number(body.date.slice(0, 4));
-    const row = this.records.db.insert(incomeTable).values({
-      date: body.date,
-      taxYear,
-      client: body.client,
-      description: body.description,
-      grossAmount: toKobo(body.grossAmountNaira),
-      whtDeducted: toKobo(body.whtDeductedNaira),
-    }).returning().get();
-
-    await this.records.saveAttachments(filesOf(files), { incomeId: row.id });
-    return toIncomeDto(row);
+  @UseInterceptors(upload)
+  async create(@CurrentSession() s: Session, @Body(new ZodPipe(routeFieldSchemas.createIncome)) b: IncomeFields, @UploadedFiles() files?: Express.Multer.File[]) {
+    const row = this.records.saveIncome(s, data(b));
+    await attach(() => this.records.saveAttachments(s, filesOf(files), { incomeId: row.id }));
+    return row;
   }
 
   @Put(routes.updateIncome.path)
-  @UseInterceptors(FilesInterceptor("files"))
+  @UseInterceptors(upload)
   async update(
-    @Param(new ZodPipe(routes.updateIncome.params)) params: { id: number },
-    @Body(new ZodPipe(routeFieldSchemas.updateIncome)) body: IncomeFields,
+    @CurrentSession() s: Session,
+    @Param(new ZodPipe(routes.updateIncome.params)) p: { id: number },
+    @Body(new ZodPipe(routeFieldSchemas.updateIncome)) b: IncomeFields,
     @UploadedFiles() files?: Express.Multer.File[],
   ) {
-    if (!body.date || Number.isNaN(Date.parse(body.date))) throw new BadRequestException(`Bad date: ${body.date}`);
-    const taxYear = Number(body.date.slice(0, 4));
-    const row = this.records.db.update(incomeTable).set({
-      date: body.date,
-      taxYear,
-      client: body.client,
-      description: body.description,
-      grossAmount: toKobo(body.grossAmountNaira),
-      whtDeducted: toKobo(body.whtDeductedNaira),
-    }).where(eq(incomeTable.id, params.id)).returning().get();
-    if (!row) throw new NotFoundException(`Income ${params.id} not found`);
-
-    await this.records.saveAttachments(filesOf(files), { incomeId: row.id });
-    return toIncomeDto(row);
+    const row = this.records.saveIncome(s, data(b), p.id);
+    await attach(() => this.records.saveAttachments(s, filesOf(files), { incomeId: row.id }));
+    return row;
   }
 
   @Delete(routes.deleteIncome.path)
-  async remove(@Param(new ZodPipe(routes.deleteIncome.params)) params: { id: number }) {
-    await this.records.purgeAttachmentsOf({ incomeId: params.id });
-    this.records.db.delete(incomeTable).where(eq(incomeTable.id, params.id)).run();
+  async remove(@CurrentSession() s: Session, @Param(new ZodPipe(routes.deleteIncome.params)) p: { id: number }) {
+    await this.records.deleteIncome(s, p.id);
     return { ok: true as const };
+  }
+}
+
+/** Upload problems (wrong type, unreadable PDF) are the user's to fix: 400, not 500. */
+export async function attach(fn: () => Promise<unknown>) {
+  try {
+    await fn();
+  } catch (err) {
+    throw new BadRequestException(err instanceof Error ? err.message : String(err));
   }
 }

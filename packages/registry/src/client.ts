@@ -26,6 +26,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The parsed error body, e.g. `{ attemptsLeft, retryAfterMs }` from unlock. */
+    public body: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -36,7 +38,18 @@ export class ApiError extends Error {
  * definitions and every response is re-validated against its schema, so a
  * backend drift fails loudly instead of rendering nonsense.
  */
-export function createApiClient(baseUrl: string) {
+export type ClientOptions = {
+  /** Unlocked session id, sent as `x-session-id`. Held in memory only. */
+  getSessionId?: () => string | null;
+  /** Called on 401 from a guarded route (session expired or API restarted). */
+  onLocked?: () => void;
+};
+
+export function createApiClient(baseUrl: string, options: ClientOptions = {}) {
+  const auth = (): Record<string, string> => {
+    const id = options.getSessionId?.();
+    return id ? { "x-session-id": id } : {};
+  };
   return {
     async call<K extends keyof Routes>(key: K, input: CallInput<K> = {}): Promise<OutputOf<K>> {
       const def = routes[key];
@@ -61,26 +74,28 @@ export function createApiClient(baseUrl: string) {
           fd.append(k, v === null ? "" : String(v));
         }
         for (const f of input.files ?? []) fd.append("files", f, f.name);
-        res = await fetch(url, { method: def.method, body: fd });
+        res = await fetch(url, { method: def.method, body: fd, headers: auth() });
       } else if (input.body !== undefined) {
         res = await fetch(url, {
           method: def.method,
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", ...auth() },
           body: JSON.stringify(input.body),
         });
       } else {
-        res = await fetch(url, { method: def.method });
+        res = await fetch(url, { method: def.method, headers: auth() });
       }
 
       if (!res.ok) {
         let message = `${res.status} ${res.statusText}`;
+        let data: Record<string, unknown> = {};
         try {
-          const data = (await res.json()) as { message?: unknown };
+          data = (await res.json()) as Record<string, unknown>;
           if (typeof data.message === "string") message = data.message;
         } catch {
           // not json — keep the status line
         }
-        throw new ApiError(res.status, message);
+        if (res.status === 401 && options.getSessionId?.()) options.onLocked?.();
+        throw new ApiError(res.status, message, data);
       }
 
       const data = await res.json();

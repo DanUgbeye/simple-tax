@@ -1,24 +1,17 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Post, Put, UploadedFiles, UseInterceptors } from "@nestjs/common";
-import { FilesInterceptor } from "@nestjs/platform-express";
-import { eq } from "drizzle-orm";
-import { expenses as expenseTable } from "@simple-tax/db";
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, UploadedFiles, UseInterceptors } from "@nestjs/common";
 import { toKobo } from "@simple-tax/core";
 import { routes, routeFieldSchemas } from "@simple-tax/registry";
 import { ZodPipe } from "../zod.pipe";
-import { RecordsService, toExpenseDto } from "../records.service";
+import { RecordsService } from "../records.service";
+import { CurrentSession, type Session } from "../sessions";
+import { filesOf, upload, validDate } from "./uploads";
+import { attach } from "./income.controller";
 
-type ExpenseFields = {
-  date: string;
-  vendor: string;
-  description: string | null;
-  amountNaira: number;
-  category: string;
-  incomeId: number | null;
-};
+type ExpenseFields = { date: string; description: string; vendor: string | null; amountNaira: number; category: string; incomeId: number | null };
 
-function filesOf(files: Express.Multer.File[] = []) {
-  return files.map((f) => ({ buffer: f.buffer, name: f.originalname, mimeType: f.mimetype }));
-}
+const data = (b: ExpenseFields) => ({
+  date: validDate(b.date), description: b.description, vendor: b.vendor, amount: toKobo(b.amountNaira), category: b.category, incomeId: b.incomeId,
+});
 
 @Controller()
 export class ExpensesController {
@@ -26,58 +19,40 @@ export class ExpensesController {
 
   @Get(routes.listExpenses.path)
   @HttpCode(200)
-  list(@Param(new ZodPipe(routes.listExpenses.params)) params: { year: number }) {
-    return this.records.expensesForYear(params.year).map(toExpenseDto);
+  list(@CurrentSession() s: Session, @Param(new ZodPipe(routes.listExpenses.params)) p: { year: number }) {
+    return this.records.expenseList(s, p.year);
+  }
+
+  @Get(routes.getExpense.path)
+  @HttpCode(200)
+  get(@CurrentSession() s: Session, @Param(new ZodPipe(routes.getExpense.params)) p: { id: number }) {
+    return this.records.expense(s, p.id);
   }
 
   @Post(routes.createExpense.path)
-  @UseInterceptors(FilesInterceptor("files"))
-  async create(
-    @Body(new ZodPipe(routeFieldSchemas.createExpense)) body: ExpenseFields,
-    @UploadedFiles() files?: Express.Multer.File[],
-  ) {
-    if (!body.date || Number.isNaN(Date.parse(body.date))) throw new BadRequestException(`Bad date: ${body.date}`);
-    const row = this.records.db.insert(expenseTable).values({
-      date: body.date,
-      taxYear: Number(body.date.slice(0, 4)),
-      vendor: body.vendor,
-      description: body.description,
-      amount: toKobo(body.amountNaira),
-      category: body.category,
-      incomeId: body.incomeId,
-    }).returning().get();
-
-    await this.records.saveAttachments(filesOf(files), { expenseId: row.id });
-    return toExpenseDto(row);
+  @UseInterceptors(upload)
+  async create(@CurrentSession() s: Session, @Body(new ZodPipe(routeFieldSchemas.createExpense)) b: ExpenseFields, @UploadedFiles() files?: Express.Multer.File[]) {
+    const row = this.records.saveExpense(s, data(b));
+    await attach(() => this.records.saveAttachments(s, filesOf(files), { expenseId: row.id }));
+    return row;
   }
 
   @Put(routes.updateExpense.path)
-  @UseInterceptors(FilesInterceptor("files"))
+  @UseInterceptors(upload)
   async update(
-    @Param(new ZodPipe(routes.updateExpense.params)) params: { id: number },
-    @Body(new ZodPipe(routeFieldSchemas.updateExpense)) body: ExpenseFields,
+    @CurrentSession() s: Session,
+    @Param(new ZodPipe(routes.updateExpense.params)) p: { id: number },
+    @Body(new ZodPipe(routeFieldSchemas.updateExpense)) b: ExpenseFields,
     @UploadedFiles() files?: Express.Multer.File[],
   ) {
-    if (!body.date || Number.isNaN(Date.parse(body.date))) throw new BadRequestException(`Bad date: ${body.date}`);
-    const row = this.records.db.update(expenseTable).set({
-      date: body.date,
-      taxYear: Number(body.date.slice(0, 4)),
-      vendor: body.vendor,
-      description: body.description,
-      amount: toKobo(body.amountNaira),
-      category: body.category,
-      incomeId: body.incomeId,
-    }).where(eq(expenseTable.id, params.id)).returning().get();
-    if (!row) throw new NotFoundException(`Expense ${params.id} not found`);
-
-    await this.records.saveAttachments(filesOf(files), { expenseId: row.id });
-    return toExpenseDto(row);
+    const row = this.records.saveExpense(s, data(b), p.id);
+    await attach(() => this.records.saveAttachments(s, filesOf(files), { expenseId: row.id }));
+    return row;
   }
 
   @Delete(routes.deleteExpense.path)
-  async remove(@Param(new ZodPipe(routes.deleteExpense.params)) params: { id: number }) {
-    await this.records.purgeAttachmentsOf({ expenseId: params.id });
-    this.records.db.delete(expenseTable).where(eq(expenseTable.id, params.id)).run();
+  async remove(@CurrentSession() s: Session, @Param(new ZodPipe(routes.deleteExpense.params)) p: { id: number }) {
+    await this.records.deleteExpense(s, p.id);
     return { ok: true as const };
   }
 }

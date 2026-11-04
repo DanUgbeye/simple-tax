@@ -1,27 +1,22 @@
-import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Post, Put, UploadedFiles, UseInterceptors } from "@nestjs/common";
-import { FilesInterceptor } from "@nestjs/platform-express";
-import { eq } from "drizzle-orm";
-import { employment as employmentTable } from "@simple-tax/db";
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, UploadedFiles, UseInterceptors } from "@nestjs/common";
 import { toKobo } from "@simple-tax/core";
 import { routes, routeFieldSchemas } from "@simple-tax/registry";
 import { ZodPipe } from "../zod.pipe";
-import { RecordsService, toEmploymentDto } from "../records.service";
+import { RecordsService, type EmploymentData } from "../records.service";
+import { CurrentSession, type Session } from "../sessions";
+import { filesOf, upload } from "./uploads";
+import { attach } from "./income.controller";
 
 type SalaryFields = {
-  taxYear: number;
-  employer: string;
-  periodLabel: string;
-  grossPayNaira: number;
-  payeDeductedNaira: number;
-  pensionNaira: number;
-  nhfNaira: number;
-  nhisNaira: number;
-  notes: string | null;
+  taxYear: number; employer: string; periodLabel: string; employmentType: EmploymentData["employmentType"];
+  grossPayNaira: number; payeDeductedNaira: number; pensionNaira: number; nhfNaira: number; nhisNaira: number; notes: string | null;
 };
 
-function filesOf(files: Express.Multer.File[] = []) {
-  return files.map((f) => ({ buffer: f.buffer, name: f.originalname, mimeType: f.mimetype }));
-}
+const data = (b: SalaryFields) => ({
+  taxYear: b.taxYear, employer: b.employer, periodLabel: b.periodLabel, employmentType: b.employmentType,
+  grossPay: toKobo(b.grossPayNaira), payeDeducted: toKobo(b.payeDeductedNaira), pension: toKobo(b.pensionNaira),
+  nhf: toKobo(b.nhfNaira), nhis: toKobo(b.nhisNaira), notes: b.notes,
+});
 
 @Controller()
 export class SalaryController {
@@ -29,60 +24,40 @@ export class SalaryController {
 
   @Get(routes.listSalary.path)
   @HttpCode(200)
-  list(@Param(new ZodPipe(routes.listSalary.params)) params: { year: number }) {
-    return this.records.employmentForYear(params.year).map(toEmploymentDto);
+  list(@CurrentSession() s: Session, @Param(new ZodPipe(routes.listSalary.params)) p: { year: number }) {
+    return this.records.employmentList(s, p.year);
+  }
+
+  @Get(routes.getSalary.path)
+  @HttpCode(200)
+  get(@CurrentSession() s: Session, @Param(new ZodPipe(routes.getSalary.params)) p: { id: number }) {
+    return this.records.employment(s, p.id);
   }
 
   @Post(routes.createSalary.path)
-  @UseInterceptors(FilesInterceptor("files"))
-  async create(
-    @Body(new ZodPipe(routeFieldSchemas.createSalary)) body: SalaryFields,
-    @UploadedFiles() files?: Express.Multer.File[],
-  ) {
-    const row = this.records.db.insert(employmentTable).values({
-      taxYear: body.taxYear,
-      employer: body.employer,
-      periodLabel: body.periodLabel,
-      grossPay: toKobo(body.grossPayNaira),
-      payeDeducted: toKobo(body.payeDeductedNaira),
-      pension: toKobo(body.pensionNaira),
-      nhf: toKobo(body.nhfNaira),
-      nhis: toKobo(body.nhisNaira),
-      notes: body.notes,
-    }).returning().get();
-
-    await this.records.saveAttachments(filesOf(files), { employmentId: row.id });
-    return toEmploymentDto(row);
+  @UseInterceptors(upload)
+  async create(@CurrentSession() s: Session, @Body(new ZodPipe(routeFieldSchemas.createSalary)) b: SalaryFields, @UploadedFiles() files?: Express.Multer.File[]) {
+    const row = this.records.saveEmployment(s, data(b));
+    await attach(() => this.records.saveAttachments(s, filesOf(files), { employmentId: row.id }));
+    return row;
   }
 
   @Put(routes.updateSalary.path)
-  @UseInterceptors(FilesInterceptor("files"))
+  @UseInterceptors(upload)
   async update(
-    @Param(new ZodPipe(routes.updateSalary.params)) params: { id: number },
-    @Body(new ZodPipe(routeFieldSchemas.updateSalary)) body: SalaryFields,
+    @CurrentSession() s: Session,
+    @Param(new ZodPipe(routes.updateSalary.params)) p: { id: number },
+    @Body(new ZodPipe(routeFieldSchemas.updateSalary)) b: SalaryFields,
     @UploadedFiles() files?: Express.Multer.File[],
   ) {
-    const row = this.records.db.update(employmentTable).set({
-      taxYear: body.taxYear,
-      employer: body.employer,
-      periodLabel: body.periodLabel,
-      grossPay: toKobo(body.grossPayNaira),
-      payeDeducted: toKobo(body.payeDeductedNaira),
-      pension: toKobo(body.pensionNaira),
-      nhf: toKobo(body.nhfNaira),
-      nhis: toKobo(body.nhisNaira),
-      notes: body.notes,
-    }).where(eq(employmentTable.id, params.id)).returning().get();
-    if (!row) throw new NotFoundException(`Salary record ${params.id} not found`);
-
-    await this.records.saveAttachments(filesOf(files), { employmentId: row.id });
-    return toEmploymentDto(row);
+    const row = this.records.saveEmployment(s, data(b), p.id);
+    await attach(() => this.records.saveAttachments(s, filesOf(files), { employmentId: row.id }));
+    return row;
   }
 
   @Delete(routes.deleteSalary.path)
-  async remove(@Param(new ZodPipe(routes.deleteSalary.params)) params: { id: number }) {
-    await this.records.purgeAttachmentsOf({ employmentId: params.id });
-    this.records.db.delete(employmentTable).where(eq(employmentTable.id, params.id)).run();
+  async remove(@CurrentSession() s: Session, @Param(new ZodPipe(routes.deleteSalary.params)) p: { id: number }) {
+    await this.records.deleteEmployment(s, p.id);
     return { ok: true as const };
   }
 }

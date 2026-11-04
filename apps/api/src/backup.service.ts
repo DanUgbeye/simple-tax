@@ -1,0 +1,156 @@
+import { BadRequestException, Injectable } from "@nestjs/common";
+import { users, taxReviews as taxReviewTable } from "@simple-tax/db";
+import { eq } from "drizzle-orm";
+import zlib from "node:zlib";
+import { open, seal } from "./crypto";
+import { RecordsService, type EmploymentData, type ExpenseData, type IncomeData, type ReliefData } from "./records.service";
+import type { Session } from "./sessions";
+
+/**
+ * Backup file (.simpletax): a small JSON envelope around one AES-256-GCM
+ * blob, sealed with the profile's data key. Only the same profile can open
+ * it — on this device or after restoring the profile with its recovery code.
+ *
+ * Contents: every record, every receipt page (as JPEG bytes), tax-band
+ * reviews and the profile's display settings. Generated PDFs are not
+ * included; they can be regenerated from the records.
+ */
+
+const FORMAT = "simple-tax-backup";
+const VERSION = 1;
+
+type BackupData = {
+  createdAt: string;
+  profile: { name: string; businessName: string | null; currency: string; autoLockMinutes: number };
+  income: ({ id: number; date: string } & IncomeData)[];
+  expenses: ({ id: number; date: string; incomeId: number | null } & ExpenseData)[];
+  employment: ({ id: number; taxYear: number } & EmploymentData)[];
+  reliefs: ({ id: number; taxYear: number; expenseId: number | null } & ReliefData)[];
+  receipts: { originalName: string; pageNumber: number; incomeId: number | null; expenseId: number | null; employmentId: number | null; jpeg: string }[];
+  taxReviews: { taxYear: number; reviewedAt: string }[];
+};
+
+export type BackupPreview = {
+  createdAt: string;
+  profileName: string;
+  years: number[];
+  counts: { income: number; expenses: number; salary: number; reliefs: number; receipts: number };
+};
+
+@Injectable()
+export class BackupService {
+  constructor(private readonly records: RecordsService) {}
+
+  async create(s: Session): Promise<{ name: string; data: Buffer }> {
+    const r = this.records;
+    const user = r.db.select().from(users).where(eq(users.id, s.userId)).get()!;
+    const receipts: BackupData["receipts"] = [];
+    const owners = [
+      ...r.incomeList(s).map((x) => ({ incomeId: x.id })),
+      ...r.expenseList(s).map((x) => ({ expenseId: x.id })),
+      ...r.employmentList(s).map((x) => ({ employmentId: x.id })),
+    ];
+    for (const owner of owners) {
+      for (const a of r.attachmentsOf(s, owner)) {
+        const row = r.attachmentByFilename(s, a.filename)!;
+        receipts.push({
+          originalName: a.originalName, pageNumber: a.pageNumber,
+          incomeId: row.incomeId, expenseId: row.expenseId, employmentId: row.employmentId,
+          jpeg: (await r.readAttachment(s, row)).toString("base64"),
+        });
+      }
+    }
+    const data: BackupData = {
+      createdAt: new Date().toISOString(),
+      profile: { name: user.name, businessName: user.businessName, currency: user.currency, autoLockMinutes: user.autoLockMinutes },
+      income: r.incomeList(s),
+      expenses: r.expenseList(s),
+      employment: r.employmentList(s),
+      reliefs: r.reliefList(s),
+      receipts,
+      taxReviews: r.db.select().from(taxReviewTable).where(eq(taxReviewTable.userId, s.userId)).all().map(({ taxYear, reviewedAt }) => ({ taxYear, reviewedAt })),
+    };
+    const blob = seal(s.dek, zlib.gzipSync(JSON.stringify(data)), `backup:${s.userId}`);
+    const envelope = { format: FORMAT, version: VERSION, profileId: s.userId, createdAt: data.createdAt, data: blob.toString("base64") };
+    const day = data.createdAt.slice(0, 10);
+    return { name: `simpletax-backup-${day}.simpletax`, data: Buffer.from(JSON.stringify(envelope)) };
+  }
+
+  private read(s: Session, file: Buffer): BackupData {
+    let envelope: { format?: string; version?: number; profileId?: string; data?: string };
+    try {
+      envelope = JSON.parse(file.toString("utf8"));
+    } catch {
+      throw new BadRequestException("That file isn’t a SimpleTax backup.");
+    }
+    if (envelope.format !== FORMAT || typeof envelope.data !== "string") throw new BadRequestException("That file isn’t a SimpleTax backup.");
+    if (envelope.version !== VERSION) throw new BadRequestException("This backup was made by a newer version of SimpleTax.");
+    if (envelope.profileId !== s.userId) throw new BadRequestException("This backup belongs to another profile. Unlock that profile to restore it.");
+    try {
+      return JSON.parse(zlib.gunzipSync(open(s.dek, Buffer.from(envelope.data, "base64"), `backup:${s.userId}`)).toString("utf8")) as BackupData;
+    } catch {
+      throw new BadRequestException("The backup is damaged or was changed after it was made.");
+    }
+  }
+
+  preview(s: Session, file: Buffer): BackupPreview {
+    const d = this.read(s, file);
+    const years = new Set<number>([
+      ...d.income.map((x) => Number(x.date.slice(0, 4))),
+      ...d.expenses.map((x) => Number(x.date.slice(0, 4))),
+      ...d.employment.map((x) => x.taxYear),
+      ...d.reliefs.map((x) => x.taxYear),
+    ]);
+    return {
+      createdAt: d.createdAt,
+      profileName: d.profile.name,
+      years: [...years].sort((a, b) => b - a),
+      counts: {
+        income: d.income.length, expenses: d.expenses.length, salary: d.employment.length, reliefs: d.reliefs.length,
+        receipts: d.receipts.filter((x) => x.pageNumber === 1).length,
+      },
+    };
+  }
+
+  /**
+   * Replaces every record of the profile with the backup's contents. A copy
+   * of the current records is taken first and put back if anything fails.
+   */
+  async restore(s: Session, file: Buffer): Promise<BackupPreview> {
+    const d = this.read(s, file);
+    const preview = this.preview(s, file);
+    const safety = this.read(s, (await this.create(s)).data);
+    try {
+      await this.apply(s, d);
+    } catch (err) {
+      await this.apply(s, safety);
+      throw new BadRequestException(`Restore failed; your current records were kept. ${err instanceof Error ? err.message : ""}`.trim());
+    }
+    return preview;
+  }
+
+  private async apply(s: Session, d: BackupData) {
+    const r = this.records;
+    await r.eraseRecords(s);
+
+    const incomeIds = new Map<number, number>();
+    const expenseIds = new Map<number, number>();
+    const jobIds = new Map<number, number>();
+    r.db.transaction(() => {
+      for (const x of d.income) incomeIds.set(x.id, r.saveIncome(s, x).id);
+      for (const x of d.expenses) expenseIds.set(x.id, r.saveExpense(s, { ...x, incomeId: x.incomeId != null ? (incomeIds.get(x.incomeId) ?? null) : null }).id);
+      for (const x of d.employment) jobIds.set(x.id, r.saveEmployment(s, x).id);
+      for (const x of d.reliefs) r.saveRelief(s, { ...x, expenseId: x.expenseId != null ? (expenseIds.get(x.expenseId) ?? null) : null });
+      for (const t of d.taxReviews) r.db.insert(taxReviewTable).values({ userId: s.userId, ...t }).run();
+      r.db.update(users).set({ currency: d.profile.currency, autoLockMinutes: d.profile.autoLockMinutes }).where(eq(users.id, s.userId)).run();
+    });
+    for (const x of d.receipts) {
+      await r.storeAttachment(s, Buffer.from(x.jpeg, "base64"), {
+        originalName: x.originalName, pageNumber: x.pageNumber,
+        incomeId: x.incomeId != null ? incomeIds.get(x.incomeId) : null,
+        expenseId: x.expenseId != null ? expenseIds.get(x.expenseId) : null,
+        employmentId: x.employmentId != null ? jobIds.get(x.employmentId) : null,
+      });
+    }
+  }
+}

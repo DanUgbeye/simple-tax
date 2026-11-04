@@ -1,23 +1,9 @@
-import { Controller, Delete, Get, HttpCode, NotFoundException, Param, Query } from "@nestjs/common";
-import { eq } from "drizzle-orm";
-import path from "node:path";
-import fs from "node:fs/promises";
-import { attachments as attachmentTable } from "@simple-tax/db";
+import { Controller, Delete, Get, HttpCode, NotFoundException, Param, Query, Res } from "@nestjs/common";
+import type { Response } from "express";
 import { routes } from "@simple-tax/registry";
-import type { AttachmentRow } from "@simple-tax/db";
 import { ZodPipe } from "../zod.pipe";
 import { RecordsService } from "../records.service";
-import { UPLOAD_DIR } from "../config";
-
-function toAttachmentDto(a: AttachmentRow) {
-  return {
-    id: a.id,
-    filename: a.filename,
-    originalName: a.originalName,
-    pageNumber: a.pageNumber,
-    sizeBytes: a.sizeBytes,
-  };
-}
+import { CurrentSession, type Session } from "../sessions";
 
 @Controller()
 export class AttachmentsController {
@@ -25,24 +11,35 @@ export class AttachmentsController {
 
   @Get(routes.listAttachments.path)
   @HttpCode(200)
-  list(
-    @Query(new ZodPipe(routes.listAttachments.query))
-    query: { incomeId?: number; expenseId?: number; employmentId?: number },
-  ) {
-    const owner =
-      query.incomeId != null ? { incomeId: query.incomeId }
-      : query.expenseId != null ? { expenseId: query.expenseId }
-      : { employmentId: query.employmentId! };
-    return this.records.attachmentsOf(owner).map(toAttachmentDto);
+  list(@CurrentSession() s: Session, @Query(new ZodPipe(routes.listAttachments.query)) q: { incomeId?: number; expenseId?: number; employmentId?: number }) {
+    const owner = q.incomeId != null ? { incomeId: q.incomeId } : q.expenseId != null ? { expenseId: q.expenseId } : { employmentId: q.employmentId! };
+    return this.records.attachmentsOf(s, owner);
   }
 
-  /** Removes the row AND the file on disk — the FK cascade only covers rows. */
   @Delete(routes.deleteAttachment.path)
-  async remove(@Param(new ZodPipe(routes.deleteAttachment.params)) params: { id: number }) {
-    const row = this.records.attachmentById(params.id);
-    if (!row) throw new NotFoundException(`Attachment ${params.id} not found`);
-    await fs.unlink(path.join(UPLOAD_DIR, row.filename)).catch(() => {});
-    this.records.db.delete(attachmentTable).where(eq(attachmentTable.id, params.id)).run();
+  async remove(@CurrentSession() s: Session, @Param(new ZodPipe(routes.deleteAttachment.params)) p: { id: number }) {
+    await this.records.deleteAttachment(s, p.id);
     return { ok: true as const };
+  }
+
+  @Get(routes.listReceiptGroups.path)
+  @HttpCode(200)
+  groups(@CurrentSession() s: Session, @Param(new ZodPipe(routes.listReceiptGroups.params)) p: { year: number }) {
+    return this.records.receiptGroups(s, p.year);
+  }
+
+  /**
+   * A receipt page, decrypted for the signed-in profile. <img> can't send
+   * headers, so the session id comes as ?s=; responses are never cached.
+   */
+  @Get("files/:filename")
+  async file(@CurrentSession() s: Session, @Param("filename") filename: string, @Res() res: Response) {
+    if (!/^[\w]+-[\w]+-p\d+\.enc$/.test(filename)) throw new NotFoundException();
+    const row = this.records.attachmentByFilename(s, filename);
+    if (!row) throw new NotFoundException();
+    const jpeg = await this.records.readAttachment(s, row);
+    res.setHeader("content-type", "image/jpeg");
+    res.setHeader("cache-control", "no-store");
+    res.end(jpeg);
   }
 }

@@ -1,280 +1,391 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, NotFoundException } from "@nestjs/common";
 import {
   createDb, type Db,
   income as incomeTable, expenses as expenseTable, employment as employmentTable,
-  attachments as attachmentTable, yearSettings as yearSettingsTable,
-  type IncomeRow, type ExpenseRow, type EmploymentRow, type AttachmentRow, type YearSettingsRow,
+  attachments as attachmentTable, reliefs as reliefTable, taxReviews as taxReviewTable,
+  type AttachmentRow,
 } from "@simple-tax/db";
-import { computeTax, type TaxResult } from "@simple-tax/core";
-import { eq, desc, sql, inArray, isNotNull } from "drizzle-orm";
+import { computeTax, type TaxResult, type ReliefType } from "@simple-tax/core";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import path from "node:path";
 import fs from "node:fs/promises";
 import crypto from "node:crypto";
 import sharp from "sharp";
 import { DATA_DIR, UPLOAD_DIR } from "./config";
+import { decryptJson, encryptJson, open, seal } from "./crypto";
+import type { Session } from "./sessions";
 
-/**
- * All record access lives in one service — controllers stay thin and the
- * queries mirror the original single-app implementation.
+/*
+ * Every method takes the unlocked Session: rows are filtered by its profile,
+ * and payloads are encrypted/decrypted with its data key. Nothing here can
+ * read another profile's records.
  */
+
+export type IncomeData = { client: string; description: string | null; grossAmount: number; whtDeducted: number };
+export type ExpenseData = { description: string; vendor: string | null; amount: number; category: string };
+export type EmploymentData = {
+  employer: string; periodLabel: string; employmentType: "full-time" | "part-time" | "contract" | "other";
+  grossPay: number; payeDeducted: number; pension: number; nhf: number; nhis: number; notes: string | null;
+};
+export type ReliefData = { type: ReliefType; detail: string; amount: number };
+export type AttachmentData = { originalName: string };
+
+export type IncomeDto = { id: number; date: string; taxYear: number } & IncomeData;
+export type ExpenseDto = { id: number; date: string; taxYear: number; incomeId: number | null } & ExpenseData;
+export type EmploymentDto = { id: number; taxYear: number } & EmploymentData;
+export type ReliefDto = { id: number; taxYear: number; expenseId: number | null } & ReliefData;
+
+type Owner = { incomeId: number } | { expenseId: number } | { employmentId: number };
+
+const byDateDesc = <T extends { date: string; id: number }>(a: T, b: T) => b.date.localeCompare(a.date) || b.id - a.id;
+
 @Injectable()
 export class RecordsService {
   readonly db: Db = createDb(DATA_DIR);
 
-  // ---- income ----------------------------------------------------------
+  // ---- payload helpers ------------------------------------------------------
 
-  incomeForYear(taxYear: number) {
-    return this.db.select().from(incomeTable)
-      .where(eq(incomeTable.taxYear, taxYear))
-      .orderBy(desc(incomeTable.date)).all();
+  seal<T>(s: Session, table: string, data: T): string {
+    return encryptJson(s.dek, data, table);
+  }
+
+  private open<T>(s: Session, table: string, payload: string): T {
+    return decryptJson<T>(s.dek, payload, table);
+  }
+
+  // ---- income ---------------------------------------------------------------
+
+  incomeList(s: Session, taxYear?: number): IncomeDto[] {
+    const where = taxYear == null ? eq(incomeTable.userId, s.userId) : and(eq(incomeTable.userId, s.userId), eq(incomeTable.taxYear, taxYear));
+    return this.db.select().from(incomeTable).where(where).all()
+      .map((r) => ({ id: r.id, date: r.date, taxYear: r.taxYear, ...this.open<IncomeData>(s, "income", r.payload) }))
+      .sort(byDateDesc);
+  }
+
+  income(s: Session, id: number): IncomeDto {
+    const r = this.db.select().from(incomeTable).where(and(eq(incomeTable.id, id), eq(incomeTable.userId, s.userId))).get();
+    if (!r) throw new NotFoundException(`Payout ${id} not found`);
+    return { id: r.id, date: r.date, taxYear: r.taxYear, ...this.open<IncomeData>(s, "income", r.payload) };
+  }
+
+  saveIncome(s: Session, data: { date: string } & IncomeData, id?: number): IncomeDto {
+    const values = { userId: s.userId, date: data.date, taxYear: Number(data.date.slice(0, 4)), payload: this.seal(s, "income", pick(data, ["client", "description", "grossAmount", "whtDeducted"])) };
+    if (id == null) return this.income(s, this.db.insert(incomeTable).values(values).returning().get().id);
+    this.income(s, id);
+    this.db.update(incomeTable).set(values).where(and(eq(incomeTable.id, id), eq(incomeTable.userId, s.userId))).run();
+    return this.income(s, id);
+  }
+
+  async deleteIncome(s: Session, id: number) {
+    this.income(s, id);
+    await this.purgeAttachmentsOf(s, { incomeId: id });
+    this.db.delete(incomeTable).where(and(eq(incomeTable.id, id), eq(incomeTable.userId, s.userId))).run();
   }
 
   /**
-   * Deliberately NOT filtered by expense tax year. If you're paid in December
-   * and pay your subcontractor in January, the cost still belongs to this job —
-   * it's just deducted in the following year.
+   * Linked costs are NOT filtered by their own tax year: if you're paid in
+   * December and pay the subcontractor in January, the cost still belongs to
+   * this job — it's just deducted in the following year.
    */
-  incomeWithCosts(taxYear: number) {
-    const rows = this.incomeForYear(taxYear);
+  incomeWithCosts(s: Session, taxYear: number) {
+    const rows = this.incomeList(s, taxYear);
     const ids = rows.map((r) => r.id);
-
-    const allLinked = ids.length === 0 ? [] :
-      this.db.select().from(expenseTable).where(inArray(expenseTable.incomeId, ids)).all();
-
-    const attCounts = this.db.select({
-      incomeId: attachmentTable.incomeId,
-      n: sql<number>`count(*)`,
-    }).from(attachmentTable).groupBy(attachmentTable.incomeId).all();
-
+    const linked = ids.length === 0 ? [] : this.expenseRows(s, inArray(expenseTable.incomeId, ids));
+    const counts = this.attachmentCounts(s, "incomeId");
     return rows.map((r) => {
-      const linked = allLinked.filter((e) => e.incomeId === r.id);
-      const linkedTotal = linked.reduce((s, e) => s + e.amount, 0);
+      const mine = linked.filter((e) => e.incomeId === r.id);
+      const linkedTotal = mine.reduce((n, e) => n + e.amount, 0);
       return {
-        ...toIncomeDto(r),
-        linkedExpenses: linked.map(toExpenseDto),
+        ...r,
+        linkedExpenses: mine,
         linkedTotal,
-        linkedTotalThisYear: linked.filter((e) => e.taxYear === r.taxYear).reduce((s, e) => s + e.amount, 0),
-        crossYearExpenseIds: linked.filter((e) => e.taxYear !== r.taxYear).map((e) => e.id),
+        linkedTotalThisYear: mine.filter((e) => e.taxYear === r.taxYear).reduce((n, e) => n + e.amount, 0),
+        crossYearExpenseIds: mine.filter((e) => e.taxYear !== r.taxYear).map((e) => e.id),
         net: r.grossAmount - linkedTotal,
-        attachmentCount: attCounts.find((a) => a.incomeId === r.id)?.n ?? 0,
+        attachmentCount: counts.get(r.id) ?? 0,
       };
     });
   }
 
-  /** Every income row any expense could link to; links can cross tax years. */
-  incomeLookup(): Map<number, IncomeRow> {
-    return new Map(this.db.select().from(incomeTable).all().map((r) => [r.id, r]));
+  // ---- expenses -------------------------------------------------------------
+
+  private expenseRows(s: Session, extra?: ReturnType<typeof eq>): ExpenseDto[] {
+    const where = extra ? and(eq(expenseTable.userId, s.userId), extra) : eq(expenseTable.userId, s.userId);
+    return this.db.select().from(expenseTable).where(where).all()
+      .map((r) => ({ id: r.id, date: r.date, taxYear: r.taxYear, incomeId: r.incomeId, ...this.open<ExpenseData>(s, "expenses", r.payload) }))
+      .sort(byDateDesc);
   }
 
-  /**
-   * Options for the "against which job?" dropdown. Same-year incomes plus the
-   * currently-linked one even when it sits in another year — without that the
-   * stored link silently reads as "none" and saving destroys it.
-   */
-  linkOptions(taxYear: number, keepLinkedId?: number): IncomeRow[] {
-    const rows = this.db.select().from(incomeTable)
-      .where(eq(incomeTable.taxYear, taxYear))
-      .orderBy(desc(incomeTable.date)).all();
-
-    if (keepLinkedId != null && !rows.some((r) => r.id === keepLinkedId)) {
-      const linked = this.db.select().from(incomeTable)
-        .where(eq(incomeTable.id, keepLinkedId)).get();
-      if (linked) rows.unshift(linked);
-    }
-    return rows;
+  expenseList(s: Session, taxYear?: number): ExpenseDto[] {
+    return this.expenseRows(s, taxYear == null ? undefined : eq(expenseTable.taxYear, taxYear));
   }
 
-  // ---- expenses ----------------------------------------------------------
-
-  expensesForYear(taxYear: number): ExpenseRow[] {
-    return this.db.select().from(expenseTable)
-      .where(eq(expenseTable.taxYear, taxYear))
-      .orderBy(desc(expenseTable.date)).all();
+  expense(s: Session, id: number): ExpenseDto {
+    const r = this.expenseRows(s, eq(expenseTable.id, id))[0];
+    if (!r) throw new NotFoundException(`Expense ${id} not found`);
+    return r;
   }
 
-  crossYearLinks() {
-    const linked = this.db.select().from(expenseTable)
-      .where(isNotNull(expenseTable.incomeId)).all();
-    const incomes = this.incomeLookup();
-    return linked.flatMap((e) => {
-      const inc = e.incomeId != null ? incomes.get(e.incomeId) : undefined;
-      if (!inc || inc.taxYear === e.taxYear) return [];
-      return [{ expense: e, income: inc }];
-    });
+  saveExpense(s: Session, data: { date: string; incomeId: number | null } & ExpenseData, id?: number): ExpenseDto {
+    if (data.incomeId != null) this.income(s, data.incomeId); // must be this profile's payout
+    const values = {
+      userId: s.userId, date: data.date, taxYear: Number(data.date.slice(0, 4)), incomeId: data.incomeId,
+      payload: this.seal(s, "expenses", pick(data, ["description", "vendor", "amount", "category"])),
+    };
+    if (id == null) return this.expense(s, this.db.insert(expenseTable).values(values).returning().get().id);
+    this.expense(s, id);
+    this.db.update(expenseTable).set(values).where(and(eq(expenseTable.id, id), eq(expenseTable.userId, s.userId))).run();
+    return this.expense(s, id);
   }
 
-  // ---- salary --------------------------------------------------------------
-
-  employmentForYear(taxYear: number): EmploymentRow[] {
-    return this.db.select().from(employmentTable)
-      .where(eq(employmentTable.taxYear, taxYear))
-      .orderBy(desc(employmentTable.periodLabel)).all();
+  async deleteExpense(s: Session, id: number) {
+    this.expense(s, id);
+    await this.purgeAttachmentsOf(s, { expenseId: id });
+    this.db.delete(expenseTable).where(and(eq(expenseTable.id, id), eq(expenseTable.userId, s.userId))).run();
   }
 
-  // ---- settings ---------------------------------------------------------------
+  // ---- salary ---------------------------------------------------------------
 
-  yearSettings(taxYear: number): YearSettingsRow {
-    return this.db.select().from(yearSettingsTable)
-      .where(eq(yearSettingsTable.taxYear, taxYear)).get()
-      ?? { taxYear, annualRent: 0, lifeAssurance: 0 };
+  employmentList(s: Session, taxYear?: number): EmploymentDto[] {
+    const where = taxYear == null ? eq(employmentTable.userId, s.userId) : and(eq(employmentTable.userId, s.userId), eq(employmentTable.taxYear, taxYear));
+    return this.db.select().from(employmentTable).where(where).all()
+      .map((r) => ({ id: r.id, taxYear: r.taxYear, ...withEmploymentDefaults(this.open<EmploymentData>(s, "employment", r.payload)) }))
+      .sort((a, b) => a.id - b.id);
   }
 
-  saveYearSettings(taxYear: number, annualRent: number, lifeAssurance: number) {
-    this.db.insert(yearSettingsTable).values({ taxYear, annualRent, lifeAssurance })
-      .onConflictDoUpdate({
-        target: yearSettingsTable.taxYear,
-        set: { annualRent, lifeAssurance },
-      }).run();
-    return this.yearSettings(taxYear);
+  employment(s: Session, id: number): EmploymentDto {
+    const r = this.db.select().from(employmentTable).where(and(eq(employmentTable.id, id), eq(employmentTable.userId, s.userId))).get();
+    if (!r) throw new NotFoundException(`Payslip ${id} not found`);
+    return { id: r.id, taxYear: r.taxYear, ...withEmploymentDefaults(this.open<EmploymentData>(s, "employment", r.payload)) };
   }
 
-  // ---- summary / tax ------------------------------------------------------------
+  saveEmployment(s: Session, data: { taxYear: number } & EmploymentData, id?: number): EmploymentDto {
+    const values = {
+      userId: s.userId, taxYear: data.taxYear,
+      payload: this.seal(s, "employment", pick(data, ["employer", "periodLabel", "employmentType", "grossPay", "payeDeducted", "pension", "nhf", "nhis", "notes"])),
+    };
+    if (id == null) return this.employment(s, this.db.insert(employmentTable).values(values).returning().get().id);
+    this.employment(s, id);
+    this.db.update(employmentTable).set(values).where(and(eq(employmentTable.id, id), eq(employmentTable.userId, s.userId))).run();
+    return this.employment(s, id);
+  }
 
-  availableYears(): number[] {
+  async deleteEmployment(s: Session, id: number) {
+    this.employment(s, id);
+    await this.purgeAttachmentsOf(s, { employmentId: id });
+    this.db.delete(employmentTable).where(and(eq(employmentTable.id, id), eq(employmentTable.userId, s.userId))).run();
+  }
+
+  // ---- reliefs --------------------------------------------------------------
+
+  reliefList(s: Session, taxYear?: number): ReliefDto[] {
+    const where = taxYear == null ? eq(reliefTable.userId, s.userId) : and(eq(reliefTable.userId, s.userId), eq(reliefTable.taxYear, taxYear));
+    return this.db.select().from(reliefTable).where(where).all()
+      .map((r) => ({ id: r.id, taxYear: r.taxYear, expenseId: r.expenseId, ...this.open<ReliefData>(s, "reliefs", r.payload) }))
+      .sort((a, b) => a.id - b.id);
+  }
+
+  relief(s: Session, id: number): ReliefDto {
+    const r = this.reliefList(s).find((x) => x.id === id);
+    if (!r) throw new NotFoundException(`Relief ${id} not found`);
+    return r;
+  }
+
+  saveRelief(s: Session, data: { taxYear: number; expenseId: number | null } & ReliefData, id?: number): ReliefDto {
+    if (data.expenseId != null) this.expense(s, data.expenseId);
+    const values = { userId: s.userId, taxYear: data.taxYear, expenseId: data.expenseId, payload: this.seal(s, "reliefs", pick(data, ["type", "detail", "amount"])) };
+    if (id == null) return this.relief(s, this.db.insert(reliefTable).values(values).returning().get().id);
+    this.relief(s, id);
+    this.db.update(reliefTable).set(values).where(and(eq(reliefTable.id, id), eq(reliefTable.userId, s.userId))).run();
+    return this.relief(s, id);
+  }
+
+  deleteRelief(s: Session, id: number) {
+    this.relief(s, id);
+    this.db.delete(reliefTable).where(and(eq(reliefTable.id, id), eq(reliefTable.userId, s.userId))).run();
+  }
+
+  // ---- tax review -----------------------------------------------------------
+
+  taxReviewedAt(s: Session, taxYear: number): string | null {
+    return this.db.select().from(taxReviewTable)
+      .where(and(eq(taxReviewTable.userId, s.userId), eq(taxReviewTable.taxYear, taxYear))).get()?.reviewedAt ?? null;
+  }
+
+  setTaxReviewed(s: Session, taxYear: number, reviewed: boolean) {
+    this.db.delete(taxReviewTable).where(and(eq(taxReviewTable.userId, s.userId), eq(taxReviewTable.taxYear, taxYear))).run();
+    if (reviewed) this.db.insert(taxReviewTable).values({ userId: s.userId, taxYear, reviewedAt: new Date().toISOString() }).run();
+    return { taxYear, reviewedAt: this.taxReviewedAt(s, taxYear) };
+  }
+
+  // ---- summary / tax --------------------------------------------------------
+
+  availableYears(s: Session): number[] {
     const years = new Set<number>([new Date().getFullYear()]);
-    for (const r of this.db.selectDistinct({ y: incomeTable.taxYear }).from(incomeTable).all()) years.add(r.y);
-    for (const r of this.db.selectDistinct({ y: expenseTable.taxYear }).from(expenseTable).all()) years.add(r.y);
-    for (const r of this.db.selectDistinct({ y: employmentTable.taxYear }).from(employmentTable).all()) years.add(r.y);
+    for (const t of [incomeTable, expenseTable, employmentTable, reliefTable] as const) {
+      for (const r of this.db.selectDistinct({ y: t.taxYear }).from(t).where(eq(t.userId, s.userId)).all()) years.add(r.y);
+    }
     return [...years].sort((a, b) => b - a);
   }
 
-  computeSummary(taxYear: number) {
-    const incomes = this.incomeWithCosts(taxYear);
-    const allExpenses = this.expensesForYear(taxYear);
-    const salary = this.employmentForYear(taxYear);
-    const settings = this.yearSettings(taxYear);
+  computeSummary(s: Session, taxYear: number) {
+    const incomes = this.incomeWithCosts(s, taxYear);
+    const expenses = this.expenseList(s, taxYear);
+    const salary = this.employmentList(s, taxYear);
+    const reliefs = this.reliefList(s, taxYear);
+    const reviewedAt = this.taxReviewedAt(s, taxYear);
 
-    const linkedExpenses = allExpenses.filter((e) => e.incomeId !== null)
-      .reduce((s, e) => s + e.amount, 0);
-    const overheadExpenses = allExpenses.filter((e) => e.incomeId === null)
-      .reduce((s, e) => s + e.amount, 0);
+    const linkedExpensesTotal = expenses.filter((e) => e.incomeId !== null).reduce((n, e) => n + e.amount, 0);
+    const overheadExpensesTotal = expenses.filter((e) => e.incomeId === null).reduce((n, e) => n + e.amount, 0);
+    const relief = (t: ReliefType) => reliefs.filter((r) => r.type === t).reduce((n, r) => n + r.amount, 0);
+    const sum = (k: "grossPay" | "payeDeducted" | "pension" | "nhf" | "nhis") => salary.reduce((n, e) => n + e[k], 0);
 
     const tax: TaxResult = computeTax({
       taxYear,
-      employmentGross: salary.reduce((s, e) => s + e.grossPay, 0),
-      payeAlreadyPaid: salary.reduce((s, e) => s + e.payeDeducted, 0),
-      pension: salary.reduce((s, e) => s + e.pension, 0),
-      nhf: salary.reduce((s, e) => s + e.nhf, 0),
-      nhis: salary.reduce((s, e) => s + e.nhis, 0),
-      lifeAssurance: settings.lifeAssurance,
-      sideIncomeGross: incomes.reduce((s, i) => s + i.grossAmount, 0),
-      linkedExpenses,
-      overheadExpenses,
-      whtAlreadyPaid: incomes.reduce((s, i) => s + i.whtDeducted, 0),
-      annualRent: settings.annualRent,
+      employmentGross: sum("grossPay"),
+      payeAlreadyPaid: sum("payeDeducted"),
+      pension: sum("pension") + relief("pension"),
+      nhf: sum("nhf") + relief("nhf"),
+      nhis: sum("nhis") + relief("nhis"),
+      lifeAssurance: relief("life_assurance"),
+      sideIncomeGross: incomes.reduce((n, i) => n + i.grossAmount, 0),
+      linkedExpenses: linkedExpensesTotal,
+      overheadExpenses: overheadExpensesTotal,
+      whtAlreadyPaid: incomes.reduce((n, i) => n + i.whtDeducted, 0),
+      annualRent: relief("rent"),
+      mortgageInterest: relief("mortgage_interest"),
     });
+    // The bands file may be unverified, but the profile can confirm it checked them.
+    if (!tax.configMissing && !tax.verified && reviewedAt) {
+      tax.verified = true;
+      tax.lastVerified = reviewedAt.slice(0, 10);
+    }
 
-    return {
-      taxYear,
-      incomes,
-      expenses: allExpenses.map(toExpenseDto),
-      salary: salary.map(toEmploymentDto),
-      settings: toSettingsDto(settings),
-      linkedExpensesTotal: linkedExpenses,
-      overheadExpensesTotal: overheadExpenses,
-      tax,
-    };
+    return { taxYear, incomes, expenses, salary, reliefs, taxReviewedAt: reviewedAt, linkedExpensesTotal, overheadExpensesTotal, tax };
   }
 
-  // ---- receipts -------------------------------------------------------------------
+  // ---- receipts -------------------------------------------------------------
 
-  receiptGroupsForYear(taxYear: number) {
-    const all = this.db.select().from(attachmentTable).all();
-    const groups: {
-      heading: string;
-      subheading: string;
-      images: { id: number; filename: string; originalName: string; pageNumber: number }[];
-    }[] = [];
-
-    const push = (heading: string, subheading: string, imgs: AttachmentRow[]) => {
-      if (imgs.length === 0) return;
-      groups.push({
-        heading,
-        subheading,
-        images: imgs
-          .sort((a, b) => a.pageNumber - b.pageNumber)
-          .map((a) => ({ id: a.id, filename: a.filename, originalName: a.originalName, pageNumber: a.pageNumber })),
-      });
-    };
-
-    for (const s of this.employmentForYear(taxYear)) {
-      push(`Salary — ${s.employer}`, s.periodLabel, all.filter((a) => a.employmentId === s.id));
-    }
-    for (const i of this.incomeForYear(taxYear)) {
-      push(`Income — ${i.client}`, `${i.date}${i.description ? ` · ${i.description}` : ""}`, all.filter((a) => a.incomeId === i.id));
-    }
-    for (const e of this.expensesForYear(taxYear)) {
-      push(`Expense — ${e.vendor}`, `${e.date} · ${e.category}`, all.filter((a) => a.expenseId === e.id));
-    }
-
-    return groups;
+  private attachmentCounts(s: Session, col: "incomeId" | "expenseId" | "employmentId"): Map<number, number> {
+    const counts = new Map<number, number>();
+    const rows = this.db.select().from(attachmentTable).where(and(eq(attachmentTable.userId, s.userId), isNotNull(attachmentTable[col]))).all();
+    // Count uploads (page 1), not pages, so a 3-page PDF reads as one receipt.
+    for (const a of rows) if (a.pageNumber === 1) counts.set(a[col]!, (counts.get(a[col]!) ?? 0) + 1);
+    return counts;
   }
 
-  attachmentsOf(owner: { incomeId?: number } | { expenseId?: number } | { employmentId?: number }): AttachmentRow[] {
-    const col =
-      "incomeId" in owner ? attachmentTable.incomeId
-      : "expenseId" in owner ? attachmentTable.expenseId
-      : attachmentTable.employmentId;
+  attachmentsOf(s: Session, owner: Owner) {
+    const col = "incomeId" in owner ? attachmentTable.incomeId : "expenseId" in owner ? attachmentTable.expenseId : attachmentTable.employmentId;
     const id = Object.values(owner)[0]!;
-    return this.db.select().from(attachmentTable).where(eq(col, id))
-      .orderBy(attachmentTable.pageNumber).all();
+    return this.db.select().from(attachmentTable).where(and(eq(attachmentTable.userId, s.userId), eq(col, id))).all()
+      .sort((a, b) => a.id - b.id)
+      .map((a) => this.attachmentDto(s, a));
   }
 
-  attachmentById(id: number): AttachmentRow | undefined {
-    return this.db.select().from(attachmentTable).where(eq(attachmentTable.id, id)).get();
+  attachmentDto(s: Session, a: AttachmentRow) {
+    return { id: a.id, filename: a.filename, originalName: this.open<AttachmentData>(s, "attachments", a.payload).originalName, pageNumber: a.pageNumber, sizeBytes: a.sizeBytes };
   }
 
-  /**
-   * The attachment ROWS cascade away via the foreign key, but the JPEGs on
-   * disk would be orphaned — so files go first while we can still find them.
-   */
-  async purgeAttachmentsOf(owner: { incomeId?: number } | { expenseId?: number } | { employmentId?: number }) {
-    for (const a of this.attachmentsOf(owner)) {
-      await fs.unlink(path.join(UPLOAD_DIR, a.filename)).catch(() => {});
-      this.db.delete(attachmentTable).where(eq(attachmentTable.id, a.id)).run();
-    }
+  attachmentByFilename(s: Session, filename: string): AttachmentRow | undefined {
+    return this.db.select().from(attachmentTable).where(and(eq(attachmentTable.userId, s.userId), eq(attachmentTable.filename, filename))).get();
   }
 
-  /**
-   * Everything lands on disk as a JPEG, whatever came in. A PDF becomes one
-   * image per page, so the PDF export stays a pure layout problem.
-   */
-  async saveAttachments(
-    files: Array<{ buffer: Buffer; name: string; mimeType: string }>,
-    target: { incomeId?: number } | { expenseId?: number } | { employmentId?: number },
-  ) {
-    const saved: AttachmentRow[] = [];
+  async readAttachment(s: Session, a: AttachmentRow): Promise<Buffer> {
+    return open(s.dek, await fs.readFile(path.join(UPLOAD_DIR, a.filename)), `file:${a.filename}`);
+  }
+
+  async deleteAttachment(s: Session, id: number) {
+    const a = this.db.select().from(attachmentTable).where(and(eq(attachmentTable.id, id), eq(attachmentTable.userId, s.userId))).get();
+    if (!a) throw new NotFoundException(`Attachment ${id} not found`);
+    await fs.unlink(path.join(UPLOAD_DIR, a.filename)).catch(() => {});
+    this.db.delete(attachmentTable).where(eq(attachmentTable.id, a.id)).run();
+  }
+
+  /** Files first: the FK cascade only removes rows, which would orphan files on disk. */
+  async purgeAttachmentsOf(s: Session, owner: Owner) {
+    for (const a of this.attachmentsOf(s, owner)) await this.deleteAttachment(s, a.id);
+  }
+
+  /** Images and PDFs only; PDFs become one image per page. Stored encrypted. */
+  async saveAttachments(s: Session, files: Array<{ buffer: Buffer; name: string; mimeType: string }>, target: Owner) {
     for (const file of files) {
-      if (file.buffer.byteLength > 25 * 1024 * 1024) {
-        throw new Error(`"${file.name}" exceeds the 25MB limit.`);
-      }
+      if (file.buffer.byteLength > 10 * 1024 * 1024) throw new Error(`"${file.name}" is over 10 MB.`);
       const isPdf = file.mimeType === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+      const isImage = /^image\/(jpeg|png|webp)$/.test(file.mimeType);
+      if (!isPdf && !isImage) throw new Error(`"${file.name}" isn’t a JPEG, PNG, WebP or PDF.`);
       const pages = isPdf ? await pdfToImages(file.buffer) : [file.buffer];
       if (pages.length === 0) throw new Error(`Could not read any pages from "${file.name}".`);
 
       for (let i = 0; i < pages.length; i++) {
-        const filename = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}-p${i + 1}.jpg`;
-        const out = await sharp(pages[i]!)
+        const jpeg = await sharp(pages[i]!)
           .rotate() // honour EXIF orientation — phone photos are sideways otherwise
           .resize(2000, 2000, { fit: "inside", withoutEnlargement: true })
           .jpeg({ quality: 82 })
           .toBuffer();
-        await fs.writeFile(path.join(UPLOAD_DIR, filename), out);
-
-        saved.push(this.db.insert(attachmentTable).values({
-          filename,
-          originalName: file.name,
-          mimeType: "image/jpeg",
-          sizeBytes: out.byteLength,
-          pageNumber: i + 1,
-          incomeId: "incomeId" in target ? (target.incomeId ?? null) : null,
-          expenseId: "expenseId" in target ? (target.expenseId ?? null) : null,
-          employmentId: "employmentId" in target ? (target.employmentId ?? null) : null,
-        }).returning().get());
+        await this.storeAttachment(s, jpeg, { originalName: file.name, pageNumber: i + 1, ...target });
       }
     }
-    return saved;
   }
+
+  /** Writes one encrypted page and its row. Used by uploads, legacy import and restore. */
+  async storeAttachment(
+    s: Session,
+    jpeg: Buffer,
+    meta: { originalName: string; pageNumber: number; incomeId?: number | null; expenseId?: number | null; employmentId?: number | null },
+  ) {
+    const filename = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}-p${meta.pageNumber}.enc`;
+    await fs.writeFile(path.join(UPLOAD_DIR, filename), seal(s.dek, jpeg, `file:${filename}`));
+    return this.db.insert(attachmentTable).values({
+      userId: s.userId, filename, sizeBytes: jpeg.byteLength, pageNumber: meta.pageNumber,
+      incomeId: meta.incomeId ?? null, expenseId: meta.expenseId ?? null, employmentId: meta.employmentId ?? null,
+      payload: this.seal<AttachmentData>(s, "attachments", { originalName: meta.originalName }),
+    }).returning().get();
+  }
+
+  /** Receipt pages grouped by record, for the report's appendix. */
+  receiptGroups(s: Session, taxYear: number) {
+    const groups: { heading: string; subheading: string; images: ReturnType<RecordsService["attachmentDto"]>[] }[] = [];
+    const push = (heading: string, subheading: string, owner: Owner) => {
+      const images = this.attachmentsOf(s, owner);
+      if (images.length) groups.push({ heading, subheading, images });
+    };
+    for (const e of this.employmentList(s, taxYear)) push(`Salary — ${e.employer}`, e.periodLabel, { employmentId: e.id });
+    for (const i of this.incomeList(s, taxYear)) push(`Income — ${i.client}`, `${i.date}${i.description ? ` · ${i.description}` : ""}`, { incomeId: i.id });
+    for (const e of this.expenseList(s, taxYear)) push(`Expense — ${e.description}`, `${e.date}${e.vendor ? ` · ${e.vendor}` : ""}`, { expenseId: e.id });
+    return groups;
+  }
+
+  // ---- whole-profile operations -------------------------------------------------
+
+  /** Deletes every record and file of the profile; the profile itself stays. */
+  async eraseRecords(s: Session) {
+    const files = this.db.select({ f: attachmentTable.filename }).from(attachmentTable).where(eq(attachmentTable.userId, s.userId)).all();
+    for (const { f } of files) await fs.unlink(path.join(UPLOAD_DIR, f)).catch(() => {});
+    this.db.transaction((tx) => {
+      tx.delete(attachmentTable).where(eq(attachmentTable.userId, s.userId)).run();
+      tx.delete(reliefTable).where(eq(reliefTable.userId, s.userId)).run();
+      tx.delete(expenseTable).where(eq(expenseTable.userId, s.userId)).run();
+      tx.delete(incomeTable).where(eq(incomeTable.userId, s.userId)).run();
+      tx.delete(employmentTable).where(eq(employmentTable.userId, s.userId)).run();
+      tx.delete(taxReviewTable).where(eq(taxReviewTable.userId, s.userId)).run();
+    });
+  }
+
+  storageUsage(s: Session) {
+    const att = this.db.select({ n: attachmentTable.sizeBytes }).from(attachmentTable).where(eq(attachmentTable.userId, s.userId)).all();
+    const records = this.incomeList(s).length + this.expenseList(s).length + this.employmentList(s).length + this.reliefList(s).length;
+    return { bytes: att.reduce((n, a) => n + a.n, 0), files: att.length, records };
+  }
+}
+
+function pick<T extends object, K extends keyof T>(o: T, keys: K[]): Pick<T, K> {
+  const out = {} as Pick<T, K>;
+  for (const k of keys) out[k] = o[k];
+  return out;
+}
+
+function withEmploymentDefaults(d: EmploymentData): EmploymentData {
+  return { ...d, employmentType: d.employmentType ?? "full-time" };
 }
 
 async function pdfToImages(buffer: Buffer): Promise<Buffer[]> {
@@ -285,30 +396,4 @@ async function pdfToImages(buffer: Buffer): Promise<Buffer[]> {
   return out;
 }
 
-// ---- row -> DTO mappers (rows carry createdAt etc. that never cross the wire)
-
-export function toIncomeDto(r: IncomeRow) {
-  return {
-    id: r.id, date: r.date, taxYear: r.taxYear, client: r.client,
-    description: r.description, grossAmount: r.grossAmount, whtDeducted: r.whtDeducted,
-  };
-}
-
-export function toExpenseDto(r: ExpenseRow) {
-  return {
-    id: r.id, date: r.date, taxYear: r.taxYear, vendor: r.vendor,
-    description: r.description, amount: r.amount, category: r.category, incomeId: r.incomeId,
-  };
-}
-
-export function toEmploymentDto(r: EmploymentRow) {
-  return {
-    id: r.id, taxYear: r.taxYear, employer: r.employer, periodLabel: r.periodLabel,
-    grossPay: r.grossPay, payeDeducted: r.payeDeducted,
-    pension: r.pension, nhf: r.nhf, nhis: r.nhis, notes: r.notes,
-  };
-}
-
-export function toSettingsDto(r: YearSettingsRow) {
-  return { taxYear: r.taxYear, annualRent: r.annualRent, lifeAssurance: r.lifeAssurance };
-}
+export { DATA_DIR };
