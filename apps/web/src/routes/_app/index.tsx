@@ -1,6 +1,21 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { api } from "../../api";
-import { Money, Card, Empty, YearPicker } from "../../ui";
+import type { ReactNode } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { api } from "@/api";
+import { AppIcon } from "@/components/app-icon";
+import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
+import {
+  BorderedTable,
+  EmptyState,
+  MobileRow,
+  SummaryBand,
+  TableHead,
+  TableRow,
+  TableSection,
+  WarningBanner,
+  YearSelect,
+  useMoney,
+} from "@/components/kit";
 
 export const Route = createFileRoute("/_app/")({
   validateSearch: (search: Record<string, unknown>) => {
@@ -18,148 +33,212 @@ export const Route = createFileRoute("/_app/")({
   component: Overview,
 });
 
+const SOURCE_COLUMNS = "minmax(0,1fr) 130px 120px 130px 16px";
+const BAND_COLUMNS = "minmax(0,1fr) 64px 150px 130px";
+
 function Overview() {
   const { years, taxYear, summary } = Route.useLoaderData();
+  const money = useMoney();
   const t = summary.tax;
+  const firstUse = summary.incomes.length === 0 && summary.salary.length === 0 && summary.expenses.length === 0;
+  const header = (
+    <PageHeader
+      title="Overview"
+      description="Your whole year at a glance — income, costs, and where they land."
+      actions={<YearSelect years={years} current={taxYear} />}
+    />
+  );
+
+  if (firstUse) {
+    return (
+      <div className="flex flex-col gap-6">
+        {header}
+        <EmptyState
+          icon="layout-dashboard"
+          title="Start with your income"
+          body="Add a client payout or a payslip. Then track business costs and reliefs as you go."
+          action={
+            <Button asChild>
+              <Link to="/income" search={{ year: taxYear }}>
+                <AppIcon name="plus" />
+                Record payout
+              </Link>
+            </Button>
+          }
+          secondary={
+            <Button variant="outline" asChild>
+              <Link to="/salary" search={{ year: taxYear }}>
+                Add payslip
+              </Link>
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (t.configMissing) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="space-y-1">
+          <h1 className="text-title font-semibold tracking-[-0.5px] text-ink">Estimate unavailable</h1>
+          <p className="text-caption text-muted-foreground">Overview · {taxYear}</p>
+        </div>
+        <div className="flex gap-2 rounded-md bg-warning-tint px-3.5 py-2.5 text-caption text-warning">
+          <AppIcon name="triangle-alert" />
+          Tax guidance unavailable for {taxYear}. Recorded totals remain available.
+        </div>
+        <p className="text-body text-ink">Gross income · {money(t.totalIncome)}</p>
+        <p className="text-body text-ink">Estimated tax · Unavailable</p>
+        <p className="text-caption text-ink">Review supported year and tax band verification in Settings. No estimate should be treated as zero.</p>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-rule pt-3">
+          <YearSelect years={years} current={taxYear} />
+          <Button variant="outline" asChild>
+            <Link to="/income" search={{ year: taxYear }}>
+              View records
+            </Link>
+          </Button>
+          <Button asChild>
+            <Link to="/settings">Review tax settings</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const sources = [
+    { key: "salary", label: "Salary", icon: "briefcase", to: "/salary" as const, gross: t.employmentGross, costs: null as number | null, net: t.employmentGross },
+    { key: "side", label: "Side income", icon: "banknote", to: "/income" as const, gross: t.sideIncomeGross, costs: t.totalDeductibleExpenses, net: t.sideIncomeProfit },
+  ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Tax year {taxYear}</h1>
-          <p className="text-sm text-neutral-500">{t.regime}</p>
-        </div>
-        <YearPicker years={years} current={taxYear} />
-      </div>
+    <div className="flex flex-col gap-[18px] md:gap-5 lg:gap-6">
+      {header}
 
-      {t.configMissing && (
-        <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-900">
-          <strong className="font-semibold">No tax bands configured for {taxYear}.</strong> Your records
-          for this year are listed below and are safe, but no estimate can be produced. Add{" "}
-          <code className="rounded bg-red-100 px-1">packages/core/src/configs/tax-{taxYear}.json</code> and
-          register it in <code className="rounded bg-red-100 px-1">packages/core/src/tax.ts</code>. The app
-          will not reuse another year&apos;s brackets — that would produce a confident number from the wrong rules.
-        </div>
+      {!t.verified && (
+        <WarningBanner
+          action={
+            <Link to="/settings" className="flex items-center gap-1.5 hover:underline">
+              Review in Settings
+              <AppIcon name="chevron-right" className="size-3.5" />
+            </Link>
+          }
+        >
+          Unverified tax bands. Estimates only — verify against FIRS before filing.
+        </WarningBanner>
       )}
 
-      {!t.configMissing && !t.verified && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-          <strong className="font-semibold">Unverified tax bands.</strong> Every number below is an{" "}
-          <em>estimate</em> and is not suitable for filing until you verify the figures against FIRS and set{" "}
-          <code className="rounded bg-amber-100 px-1">verified: true</code>.
-        </div>
-      )}
+      <SummaryBand
+        metrics={[
+          { label: "Total income", kobo: t.totalIncome, hint: "salary + side profit" },
+          { label: "Estimated tax", kobo: t.taxDue, hint: `${(t.effectiveRate * 100).toFixed(1)}% effective` },
+          { label: "Net kept", kobo: t.totalIncome - t.taxDue, hint: "after estimated tax", tone: "action" },
+        ]}
+      />
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Total income" value={t.totalIncome} sub="salary + side profit" />
-        {!t.configMissing && (
-          <>
-            <Stat label="Estimated tax" value={t.taxDue} sub={`${(t.effectiveRate * 100).toFixed(1)}% effective`} />
-            <Stat
-              label={t.balance >= 0 ? "Estimated balance owed" : "Estimated overpayment"}
-              value={Math.abs(t.balance)}
-              sub={`after ${t.taxAlreadyPaid > 0 ? "PAYE/WHT already paid" : "no tax paid yet"}`}
-              tone={t.balance > 0 ? "warn" : "good"}
-            />
-          </>
-        )}
-        {t.configMissing && (
-          <div className="rounded-lg border border-neutral-200 bg-white p-5 sm:col-span-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">Estimated tax</p>
-            <p className="mt-1 text-2xl font-semibold text-neutral-400">unavailable</p>
-            <p className="mt-1 text-xs text-neutral-500">
-              Tax already paid this year: <Money kobo={t.taxAlreadyPaid} />
-            </p>
-          </div>
-        )}
-      </div>
-
-      <Card title="How that number is reached">
-        <table className="w-full text-sm">
-          <tbody>
-            <Row label="Employment income (gross salary)" value={t.employmentGross} />
-            <Row label="Side income (gross received)" value={t.sideIncomeGross} />
-            <Row label="Less: costs linked to specific jobs" value={-summary.linkedExpensesTotal} indent />
-            <Row label="Less: general business overheads" value={-summary.overheadExpensesTotal} indent />
-            <Row label="Side income profit" value={t.sideIncomeProfit} strong />
-            <Row label="Total income" value={t.totalIncome} strong divide />
-            {!t.configMissing && (
-              <>
-                <Row label="Less: pension, NHF, NHIS, life assurance" value={-t.statutoryDeductions} indent />
-                <Row label="Less: rent relief" value={-t.rentRelief} indent />
-                <Row label="Taxable income" value={t.taxableIncome} strong divide />
-              </>
-            )}
-          </tbody>
-        </table>
-      </Card>
-
-      <Card title="Tax bands applied">
-        {t.configMissing ? (
-          <Empty>No bracket file for {taxYear} — nothing to apply.</Empty>
-        ) : t.bandCharges.length === 0 ? (
-          <Empty>No taxable income for {taxYear}.</Empty>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-neutral-200 text-left text-xs uppercase tracking-wide text-neutral-500">
-                <th className="pb-2 font-medium">Band</th>
-                <th className="pb-2 text-right font-medium">Rate</th>
-                <th className="pb-2 text-right font-medium">Amount in band</th>
-                <th className="pb-2 text-right font-medium">Tax</th>
-              </tr>
-            </thead>
-            <tbody>
-              {t.bandCharges.map((b, i) => (
-                <tr key={i} className="border-b border-neutral-100">
-                  <td className="py-2">{b.label}</td>
-                  <td className="py-2 text-right tabular-nums">{(b.rate * 100).toFixed(0)}%</td>
-                  <td className="py-2 text-right"><Money kobo={b.amountInBand} /></td>
-                  <td className="py-2 text-right"><Money kobo={b.tax} /></td>
-                </tr>
+      <div className="flex flex-col gap-5 lg:flex-row">
+        <section className="flex min-w-0 flex-1 flex-col gap-2.5">
+          <p className="label-mono">By source</p>
+          <BorderedTable>
+            <TableSection show="wide">
+              <TableHead columns={SOURCE_COLUMNS} labels={["Source", "Gross", "Costs", "Net", ""]} />
+              {sources.map((s) => (
+                <Link key={s.key} to={s.to} search={{ year: taxYear }} className="block border-b border-rule last:border-b-0 hover:bg-wash/60">
+                  <TableRow columns={SOURCE_COLUMNS} className="border-b-0">
+                    <span className="flex items-center gap-2.5 font-medium">
+                      <AppIcon name={s.icon} className="text-muted-foreground" />
+                      {s.label}
+                    </span>
+                    <span className="tabular-nums">{money(s.gross)}</span>
+                    <span className="text-muted-foreground tabular-nums">{s.costs === null ? "—" : money(s.costs)}</span>
+                    <span className="font-medium tabular-nums">{money(s.net)}</span>
+                    <AppIcon name="chevron-right" className="text-muted-foreground" />
+                  </TableRow>
+                </Link>
               ))}
-              <tr className="font-semibold">
-                <td className="py-2" colSpan={3}>Total tax due</td>
-                <td className="py-2 text-right"><Money kobo={t.taxDue} /></td>
-              </tr>
-              <tr className="text-neutral-600">
-                <td className="py-1" colSpan={3}>Less PAYE deducted by employer</td>
-                <td className="py-1 text-right"><Money kobo={-t.taxAlreadyPaid} /></td>
-              </tr>
-              <tr className="border-t border-neutral-300 font-semibold">
-                <td className="py-2" colSpan={3}>{t.balance >= 0 ? "Balance to pay" : "Overpaid"}</td>
-                <td className="py-2 text-right"><Money kobo={Math.abs(t.balance)} /></td>
-              </tr>
-            </tbody>
-          </table>
-        )}
-      </Card>
+            </TableSection>
+            <TableSection show="mobile">
+              {sources.map((s) => (
+                <Link key={s.key} to={s.to} search={{ year: taxYear }} className="block border-b border-rule last:border-b-0">
+                  <MobileRow className="gap-1.5 border-b-0">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2.5 text-control font-medium text-ink">
+                        <AppIcon name={s.icon} className="text-muted-foreground" />
+                        {s.label}
+                      </span>
+                      <AppIcon name="chevron-right" className="text-muted-foreground" />
+                    </span>
+                    <span className="text-caption text-muted-foreground">
+                      Gross {money(s.gross)}
+                      {s.costs !== null && ` · Costs ${money(s.costs)}`} · Net {money(s.net)}
+                    </span>
+                  </MobileRow>
+                </Link>
+              ))}
+            </TableSection>
+          </BorderedTable>
+        </section>
 
-      <p className="text-center text-xs text-neutral-500">
-        This is a preparation aid producing estimates only. It is not tax advice and not a filing tool.
+        <section className="flex flex-col gap-2.5 rounded-card border border-rule py-2 lg:w-[300px]">
+          <div className="px-4 py-2.5">
+            <p className="label-mono">Tax snapshot</p>
+          </div>
+          <div>
+            <Ledger label="Regime">{t.regime}</Ledger>
+            <Ledger label="Taxable income">{money(t.taxableIncome)}</Ledger>
+            <Ledger label="Reliefs applied">{money(t.totalReliefs)}</Ledger>
+            <Ledger label="PAYE withheld">{money(t.taxAlreadyPaid)}</Ledger>
+            <Ledger label={t.balance >= 0 ? "Balance to pay" : "Overpaid"} strong>
+              {money(Math.abs(t.balance))}
+            </Ledger>
+          </div>
+        </section>
+      </div>
+
+      {t.bandCharges.length > 0 && (
+        <section className="flex flex-col gap-2.5">
+          <p className="label-mono">Bands applied</p>
+          <BorderedTable>
+            <TableSection show="wide">
+              <TableHead columns={BAND_COLUMNS} labels={["Band", "Rate", "In band", "Tax"]} />
+              {t.bandCharges.map((b, i) => (
+                <TableRow key={i} columns={BAND_COLUMNS}>
+                  <span className="truncate">{b.label}</span>
+                  <span className="tabular-nums">{(b.rate * 100).toFixed(0)}%</span>
+                  <span className="tabular-nums">{money(b.amountInBand)}</span>
+                  <span className="font-medium tabular-nums">{money(b.tax)}</span>
+                </TableRow>
+              ))}
+            </TableSection>
+            <TableSection show="mobile">
+              {t.bandCharges.map((b, i) => (
+                <MobileRow key={i} className="flex-row items-center justify-between gap-1">
+                  <span className="flex flex-col">
+                    <span className="text-control text-ink">{b.label}</span>
+                    <span className="text-caption text-muted-foreground">
+                      {(b.rate * 100).toFixed(0)}% on {money(b.amountInBand)}
+                    </span>
+                  </span>
+                  <span className="text-control font-medium text-ink tabular-nums">{money(b.tax)}</span>
+                </MobileRow>
+              ))}
+            </TableSection>
+          </BorderedTable>
+        </section>
+      )}
+
+      <p className="text-caption text-muted-foreground">
+        A preparation aid producing estimates only. It is not tax advice and not a filing tool.
       </p>
     </div>
   );
 }
 
-function Stat({ label, value, sub, tone }: { label: string; value: number; sub?: string; tone?: "warn" | "good" }) {
-  const color = tone === "warn" ? "text-amber-700" : tone === "good" ? "text-emerald-700" : "text-neutral-900";
+function Ledger({ label, strong, children }: { label: string; strong?: boolean; children: ReactNode }) {
   return (
-    <div className="rounded-lg border border-neutral-200 bg-white p-5">
-      <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold ${color}`}><Money kobo={value} /></p>
-      {sub && <p className="mt-1 text-xs text-neutral-500">{sub}</p>}
+    <div className="flex items-center justify-between gap-3 border-t border-rule px-4 py-2.5">
+      <span className="label-mono">{label}</span>
+      <span className={strong ? "text-caption font-semibold text-ink tabular-nums" : "text-caption text-ink tabular-nums"}>{children}</span>
     </div>
-  );
-}
-
-function Row({ label, value, indent, strong, divide }: { label: string; value: number; indent?: boolean; strong?: boolean; divide?: boolean }) {
-  return (
-    <tr className={divide ? "border-t border-neutral-300" : ""}>
-      <td className={`py-1.5 ${indent ? "pl-6 text-neutral-600" : ""} ${strong ? "font-semibold" : ""}`}>{label}</td>
-      <td className={`py-1.5 text-right ${strong ? "font-semibold" : ""} ${value < 0 ? "text-neutral-500" : ""}`}>
-        <Money kobo={value} />
-      </td>
-    </tr>
   );
 }
