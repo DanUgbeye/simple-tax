@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { getSession, type Profile } from "./auth";
 
 /**
@@ -6,14 +6,19 @@ import { getSession, type Profile } from "./auth";
  * mount because the session is client-only memory; until then amounts
  * render in NGN so the SSR pass and first client render agree.
  */
-const ProfileContext = createContext<Profile | null>(null);
+type Ctx = { profile: Profile | null; refresh: () => void };
+const ProfileContext = createContext<Ctx>({ profile: null, refresh: () => {} });
 
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
-  useEffect(() => setProfile(getSession()), []);
-  return <ProfileContext.Provider value={profile}>{children}</ProfileContext.Provider>;
+  const refresh = useCallback(() => setProfile(getSession()), []);
+  useEffect(refresh, [refresh]);
+  return <ProfileContext.Provider value={{ profile, refresh }}>{children}</ProfileContext.Provider>;
 }
 
-export const useProfile = () => useContext(ProfileContext);
+export const useProfile = () => useContext(ProfileContext).profile;
+
+/** Re-reads the profile after Settings changes it. */
+export const useRefreshProfile = () => useContext(ProfileContext).refresh;
 
 export const useCurrency = () => useProfile()?.currency ?? "NGN";

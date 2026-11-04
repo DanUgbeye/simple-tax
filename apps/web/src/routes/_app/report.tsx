@@ -2,9 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { api, fileUrl } from "../../api";
 import { Link } from "@tanstack/react-router";
-import { Money } from "../../ui";
+
 import { AppIcon } from "@/components/app-icon";
-import { YearSelect } from "@/components/kit";
+import { Money, YearSelect } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_app/report")({

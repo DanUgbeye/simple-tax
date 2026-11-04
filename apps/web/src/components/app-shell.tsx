@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useMatches, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AppIcon } from "./app-icon";
 import { Logo, LogoMark } from "./logo";
-import { lock } from "@/lib/auth";
+import { getAutoLockMinutes, lock } from "@/lib/auth";
 import { ProfileProvider, useProfile } from "@/lib/profile-context";
 
 /**
@@ -41,10 +41,10 @@ function initials(name?: string) {
 
 function useSignOut() {
   const navigate = useNavigate();
-  return () => {
+  return useCallback(() => {
     lock();
     navigate({ to: "/lock" });
-  };
+  }, [navigate]);
 }
 
 function Avatar({ size = 32 }: { size?: number }) {
@@ -184,10 +184,34 @@ function IconRail() {
   );
 }
 
+/** Locks after the profile's chosen minutes without input (Settings › Automatic locking). */
+function IdleLock() {
+  const profile = useProfile();
+  const signOut = useSignOut();
+  useEffect(() => {
+    if (!profile) return;
+    const minutes = getAutoLockMinutes(profile.id);
+    if (!minutes) return;
+    let timer = window.setTimeout(signOut, minutes * 60_000);
+    const reset = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(signOut, minutes * 60_000);
+    };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((e) => window.removeEventListener(e, reset));
+    };
+  }, [profile, signOut]);
+  return null;
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const [sheetOpen, setSheetOpen] = useState(false);
   return (
     <ProfileProvider>
+      <IdleLock />
       <div className="flex min-h-screen">
         <aside className="sticky top-0 hidden h-screen shrink-0 border-r border-rule md:block md:w-16 lg:w-60 print:hidden">
           <div className="h-full lg:hidden">

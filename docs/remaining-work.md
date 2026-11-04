@@ -90,73 +90,51 @@ dialogs beside each screen.
 - [ ] Scope every records query by the session's user.
 - [ ] Keep the `auth.ts` function signatures (they already mirror the API) so the UI swap is mechanical.
 
-## 4 · Screens (build to the board, all 3 viewports)
+## 4 · Screens — design pass done (2026-11-04, branch `feat/design-alignment`)
 
-**Shell**
-- [ ] Sidebar 240px: Logo, `MENU` mono label, nav (Overview, Side income, Expenses, Salary, Reliefs,
-      Exports, Settings), identity block footer (avatar, name, business/"Personal", sign-out).
-      Identity menu: Switch profile, Lock now.
-- [ ] Tablet 834: 64px icon rail. Mobile 390: 56px header (menu + logo) + 296px nav Sheet.
-- [ ] Nav currently points "Reliefs" at `/settings` (TODO in `app-shell.tsx`). Split it into `/reliefs` + `/settings`.
+Every screen is rebuilt to the board at 1280 / 834 / 390 using the shared kit in
+`apps/web/src/components/kit.tsx` (summary band, bordered table sections, dialogs, fields, empty state)
+and `components/detail.tsx` (record detail pages). The old `/…/$id/edit` routes are gone: editing is in
+modals, and each record has a details page at `/income/$id`, `/expenses/$id`, `/salary/$id`.
 
-**01 Setup** (`routes/setup.tsx` has 3 steps; the board has 4)
-- [ ] ① Profile (name, business?, currency) → ② Passcode → ③ Confirm (mismatch error) → ④ Recovery
-      (hint + recovery code in mono + copy + "I've saved it" gate). Step labels on desktop/tablet,
-      numbers only on mobile. Logo above a 480px card, top-aligned (72px / 40px mobile).
+- [x] Shell: 240px sidebar ≥1024, 64px icon rail 768–1023, 56px header + 296px nav sheet <768.
+      Identity footer signs out (locks). Inactivity auto-lock uses the Settings value.
+- [x] 01 Setup — 4 steps; recovery code generated client-side and shown before the profile is created.
+- [x] 02 Lock — picker, passcode, recovery, "N attempts left", 30s cooldown after 5 tries.
+- [x] 03 Overview — warning strip, summary band, BY SOURCE, TAX SNAPSHOT, first-use and
+      estimate-unavailable states. Extra: a "Bands applied" table (kept from the old page).
+- [x] 04 Side income — list, filters, sort, search, pagination, record/edit/delete, receipts viewer,
+      actions sheet, payout details page.
+- [x] 05 Exports — history, Export report dialog, delete saved export; opens the restyled print report.
+- [x] 06 Expenses — list with "Deducted in YYYY" chip, record/edit/delete, `?link=<payout>` preselects.
+- [x] 07 Salary — list, add/edit/delete payslip, duplicate-period review, payslip details page.
+- [x] 08 Reliefs — `/reliefs` with total band, table, add/edit/delete.
+- [x] 09 Settings — Profile / Security / Backup & restore / Tax / Reset-or-remove cards and dialogs.
 
-**02 Lock**
-- [ ] Profile picker → passcode pad → recovery (identity block first). Incorrect-passcode error,
-      5 attempts → 30s cooldown screen, "Show hint", "Use another profile". Logo above a 400px card.
+### 4a · Where the UI differs from the board because the data model doesn't match yet
 
-**03 Overview**
-- [ ] Unverified-tax-bands warning strip, SummaryBand (TOTAL INCOME / ESTIMATED TAX / NET KEPT),
-      BY SOURCE table with drill-down, TAX SNAPSHOT ledger. States: first use (welcome), estimate unavailable.
+These are the "redo" items: each needs an API/schema change before the screen can match the board exactly.
 
-**04 Side income**
-- [ ] SummaryBand (GROSS RECEIVED / LINKED JOB COSTS / NET KEPT), search + Filters + sort, bordered
-      payout table (RECEIVED · CLIENT / PROJECT · GROSS · JOB COSTS · NET KEPT · ACTIONS) with a receipts
-      chip, Edit, Delete; mobile cards with actions top-right; pagination; footnote "Gross ≠ net."
-- [ ] Record payout / Edit payout modals (Edit has Delete on the left), delete confirm, receipts viewer,
-      receipt image/PDF preview, upload failed / can't preview / can't attach / remove receipt,
-      payout details + linked expenses + add expense from a payout, Filter records dialog, year popover.
-
-**05 Exports** (missing — new route `/exports`; `routes/_app/report.tsx` is a print-only page)
-- [ ] Export history table (DATE · SCOPE+size · YEARS · FORMAT · STATUS · ACTIONS), Export report modal
-      (scope radios, include-receipts switch), preview, generating, ready, failed+retry, delete saved export.
-- [ ] Real PDF output matching the A4 board layout (+ continuation pages and receipt appendix), plus a
-      DB table for export history.
-
-**06 Expenses**
-- [ ] SummaryBand (TOTAL COSTS / LINKED TO PAYOUTS / UNLINKED), table (DATE · DESCRIPTION · LINKED TO ·
-      AMOUNT · ACTIONS) with a "Deducted in YYYY" chip, Record/Edit/Delete modals (linked payout +
-      deducted-in-year selects, receipt dropzone), choose-linked-payout, expense details.
-
-**07 Salary**
-- [ ] SummaryBand (GROSS PAY / PAYE WITHHELD / NET PAY), table (PERIOD · EMPLOYER+type · GROSS · PAYE ·
-      NET · ACTIONS), "PAYE is credit" footnote, Add/Edit/Delete payslip (employment type, payslip upload),
-      payslip details, possible-duplicate warning.
-
-**08 Reliefs** (missing — currently rent/life-assurance inputs on `/settings`)
-- [ ] New `reliefs` table + API (type, detail, amount, year, optional linked expense) and feed it into the tax
-      calc in `packages/core/src/tax.ts`. Screen: TOTAL RELIEFS CLAIMED band, table (TYPE · DETAIL · AMOUNT ·
-      ACTIONS), Add/Edit/Delete relief, linked expense with inline "Create new expense".
-
-**09 Settings** (currently only reliefs inputs)
-- [ ] Section cards PROFILE / SECURITY / DATA / TAX as ledgers. Dialogs: edit profile, passcode hint,
-      change currency, change passcode, reveal/replace recovery code, automatic locking, backup & restore
-      (select, preview, confirm, failed/interrupted), tax verification, reset profile (passcode-gated
-      "Erase everything"), delete profile.
-
-## 5 · Cross-cutting behaviour
-
-- [ ] **Bordered table v2** everywhere: 1px rule container, radius 8, padding [8,0], rows 16px inset,
-      12px column gap, first row has a top border (desktop/tablet only), last row has no bottom border, and header widths match the row widths.
-- [ ] **Deletes** always go through an AlertDialog that names the record and what happens to it, with a 5s **undo toast** (Sonner, already mounted).
-      No route uses AlertDialog today.
-- [ ] Post-save toast + new row visible; validation summary + scroll to first error; load-failure state with Retry; skeletons while loading.
-- [ ] Empty states use the library `EmptyState` under the page header (one component, no per-screen variants).
-- [ ] **Year** is session-wide; changing it in one section changes it everywhere.
-- [ ] Attachments: image/PDF only, for payouts, expenses and payslips. Share the dropzone + uploaded-files list.
+- **Expense form**: board has Description / Amount / Linked payout / *Deducted in year*. The API requires a
+  vendor and has categories, so the form keeps "Paid to" and "Category". "Deducted in" is derived from the
+  date (API rule), shown as a hint, not a select.
+- **Payslip form**: board has *Employment type*; no such column. Pension / NHF / NHIS are kept (the tax
+  maths uses them) as an optional row.
+- **Reliefs**: board has free-form relief records with a linked expense and "Create new expense". The
+  model only has `year_settings.annualRent` / `lifeAssurance`, so the page shows those two (editable) plus
+  pension/NHF/NHIS summed from payslips (read-only). Needs the `reliefs` table from §4 of the old list.
+- **Exports**: no export table. History is kept per profile in `localStorage`; the "PDF" is the browser's
+  print-to-PDF of `/report`. No generating / failed / retry states, single-year scope only.
+- **Settings**: Create/Restore backup, Reset records and "mark bands verified" render disabled with
+  "Arrives with the local data update." Delete profile removes the identity only — records are not
+  per-profile yet (§3), and the dialog says so.
+- **Profile actions** (edit, currency, hint, passcode, recovery, auto-lock, delete) go through new
+  functions in the `lib/auth.ts` stub; swap them for API calls with §3.
+- **Deletes** follow the board copy ("Cannot undo") — confirm dialog + success toast, no undo toast.
+  The doc's 5s-undo rule conflicts with the board; decide which wins.
+- **Receipt preview** opens the stored image in a new tab; the board's in-app image/PDF preview,
+  upload-failed and can't-preview dialogs are not built (file-type/size rejection is a toast).
+- **Year** is still a per-page `?year=` param, not session-wide (§5).
 
 ## 6 · Verification
 

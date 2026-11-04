@@ -609,3 +609,8 @@ export function SelectField({
     </div>
   );
 }
+
+/** Inline amount in the profile's currency. */
+export function Money({ kobo, className }: { kobo: number; className?: string }) {
+  return <span className={cn("tabular-nums", className)}>{useMoney()(kobo)}</span>;
+}

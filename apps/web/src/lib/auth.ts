@@ -125,3 +125,81 @@ export function generateRecoveryCode(): string {
   const chars = [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]);
   return [0, 5, 10, 15, 20].map((i) => chars.slice(i, i + 5).join("")).join("-");
 }
+
+// ---- profile settings (Settings screen, board row 09) ----------------------
+// Same stub caveat as above: these become API calls in the access backend.
+
+function updateStored(profileId: string, change: (p: StoredProfile) => void): boolean {
+  const profiles = loadProfiles();
+  const p = profiles.find((x) => x.id === profileId);
+  if (!p) return false;
+  change(p);
+  saveProfiles(profiles);
+  return true;
+}
+
+export function updateProfile(profileId: string, input: { name?: string; businessName?: string | null; currency?: string }): boolean {
+  return updateStored(profileId, (p) => {
+    if (input.name !== undefined) p.name = input.name;
+    if (input.businessName !== undefined) p.businessName = input.businessName || undefined;
+    if (input.currency !== undefined) p.currency = input.currency;
+  });
+}
+
+export function setHint(profileId: string, hint: string): boolean {
+  return updateStored(profileId, (p) => {
+    p.hint = hint.trim() || undefined;
+  });
+}
+
+function checkPasscode(profileId: string, passcode: string): StoredProfile | null {
+  const p = loadProfiles().find((x) => x.id === profileId);
+  return p && p.passcode === passcode ? p : null;
+}
+
+export function changePasscode(profileId: string, current: string, next: string): boolean {
+  if (!checkPasscode(profileId, current)) return false;
+  return updateStored(profileId, (p) => {
+    p.passcode = next;
+  });
+}
+
+/** Returns the recovery code only after a passcode check. */
+export function revealRecoveryCode(profileId: string, passcode: string): string | null {
+  return checkPasscode(profileId, passcode)?.recoveryCode ?? null;
+}
+
+/** Replaces the recovery code; the previous one stops working. */
+export function regenerateRecoveryCode(profileId: string, passcode: string): string | null {
+  if (!checkPasscode(profileId, passcode)) return null;
+  const code = generateRecoveryCode();
+  updateStored(profileId, (p) => {
+    p.recoveryCode = code;
+  });
+  return code;
+}
+
+export function deleteProfile(profileId: string, passcode: string): boolean {
+  if (!checkPasscode(profileId, passcode)) return false;
+  saveProfiles(loadProfiles().filter((p) => p.id !== profileId));
+  if (activeProfileId === profileId) activeProfileId = null;
+  return true;
+}
+
+/** Minutes of inactivity before locking; 0 = never. Default 10. */
+export function getAutoLockMinutes(profileId: string): number {
+  try {
+    const v = localStorage.getItem(`simple-tax.autolock.${profileId}`);
+    return v === null ? 10 : Number(v);
+  } catch {
+    return 10;
+  }
+}
+
+export function setAutoLockMinutes(profileId: string, minutes: number): void {
+  try {
+    localStorage.setItem(`simple-tax.autolock.${profileId}`, String(minutes));
+  } catch {
+    // storage unavailable: falls back to the default
+  }
+}
