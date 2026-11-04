@@ -1,4 +1,4 @@
-# SimpleTax — Flows & UI Inventory (v0.2)
+# SimpleTax — Flows & UI Inventory (v0.3)
 
 Source of truth for what we build. Mirrors the design system board (`simple-tax-ui.pen`).
 Every screen, flow and component referenced here should trace back to a rule below.
@@ -21,6 +21,11 @@ Every screen, flow and component referenced here should trace back to a rule bel
 | D10 | Tailwind v4 (already in `apps/web` via `@tailwindcss/vite`). |
 | D11 | **Website, not a mobile app.** No native patterns (status bars, app chrome). One product, three responsive views designed explicitly: **Desktop 1280 · Tablet 834 · Mobile web 390**. Every screen is designed at all three sizes before it is coded. |
 | D12 | **Design before code.** Nothing gets implemented until its board design (all views + states + modals) exists and is reviewed. |
+| D13 | **Page titles are Inter 600** (28px, tracking −0.5). IBM Plex Mono is only for ALL-CAPS micro-labels and codes (follows the board, 2026-11-04). |
+| D14 | **Controls are 40px**, **44px on touch** (`pointer: coarse`) — buttons, inputs, selects (follows the board). |
+| D15 | **Editing happens in modals over the list.** Each record also has a details page (`/income/$id`, `/expenses/$id`, `/salary/$id`); there are no `/…/edit` routes. |
+| D16 | **Deletes confirm, they don't undo.** AlertDialog names the record and the consequences ("Cannot undo"), then a success toast. No 5s undo (board copy wins over the earlier undo rule). |
+| D17 | **Record actions open as a menu anchored to their trigger** (row "More", details "…"), never a centred modal. |
 
 ---
 
@@ -42,14 +47,14 @@ Every screen, flow and component referenced here should trace back to a rule bel
 | `warning` | `#B45309` | Warning alerts (unverified data, estimates) |
 | `warning-tint` | `#FDF3E2` | Warning alert backgrounds |
 
-- Type: **Inter** (primary) — 11 caption / 12 secondary / 13 body + labels / 14 intro / 28 metric-lg (mobile) / 36 metric / 40 display; page titles 24 desktop · 20 tablet/mobile; weights 400–700; figures tabular. **IBM Plex Mono** (secondary) — **page titles** (600, tracking −0.2) and ALL-CAPS micro-labels: metric headings, breadcrumb/eyebrow lines (`RECORDS / 2026`), table column heads (10–11px, 500, tracking 1.1–1.2).
-- Amounts: **two-tier figures** — digits large (36 desktop · 17 tablet · 28 mobile summary; mini figures 13–15), ₦ symbol and kobo suffix at ≈45% of digit size in `secondary`, baseline-aligned. Tabular numerals, right-aligned in tables. Currency symbol from profile (D6).
+- Type scale (tokens `text-title/intro/body/control/caption/micro`): **title 28** · intro 16 · body 14 · control 13 · caption 12 · micro 10. **Inter** for everything including page titles (600, tracking −0.5); figures tabular. **IBM Plex Mono 500** only for ALL-CAPS micro-labels (`label-mono`: 10px, tracking 1.2) — metric headings, table column heads, `MENU`, eyebrows — and the recovery code.
+- Amounts: **two-tier figures** — digits large (44 desktop · 32 tablet · 28 mobile summary; mini figures 14), ₦ symbol and kobo suffix at ≈45% of digit size in `secondary`, baseline-aligned. Tabular numerals, right-aligned in tables. Currency symbol from profile (D6).
 - **Compact rhythm (system-wide):** page padding 24/32 desktop · 20/24 tablet · 16 mobile; section gap 20/16/14; table rows 10px (desktop) / 8px (tablet) vertical padding, 13px body / 12px secondary; cards 14–16px padding; nav rows 32px. Dense like an accounting tool — spacing is structure, not air.
 - **Header unit:** eyebrow + title + description form ONE tight group (6px internal gaps, 4px on mobile) separated from the page body by a larger break — 28px desktop · 24px tablet · 18–20px mobile. Intra-group space is always smaller than inter-section space. The description stays on every viewport, including tablet and mobile.
 - **Table framing:** the last row always carries a bottom rule (tables close); mobile stacked lists open with a top rule on the first item (lists are framed even without a header row).
 - Amounts: **tabular numerals, right-aligned** in tables/metrics. Currency symbol from profile (D6).
 - Space: 4 base scale (4/8/12/16/24/32). Control radius **6px**, cards **8px**, swatches 8px.
-- Controls: **36px** desktop height (compact tool density), **44px** on touch/mobile. Nav rows: **32px**, 16px icons, 13px/500 labels, 2px gaps. Focus: 1.5px cobalt ring + 3px `#2454DB30` halo.
+- Controls: **40px** (`h-control`), **44px** on touch. Nav rows: **40px**, 16px icons, 13px/500 labels, 2px gaps. Focus: 1.5px cobalt ring + 3px `#2454DB30` halo.
 - Shadows: overlays only (Sheet, Dialog). Rules and wash do the rest.
 - One primary action per view. Destructive actions always via AlertDialog confirm.
 
@@ -75,8 +80,7 @@ Lucide only. Standard sizes: **16** (inline with text/controls), **18** (sidenav
 │ ▤ Salary       │
 │ ◇ Reliefs      │
 │ ⭳ Exports      │  exports page — composer + history
-│ SYSTEM         │  mono caps group label
-│ ⚙ Settings     │  profile · passcode · reset
+│ ⚙ Settings     │  profile · security · data · tax
 │ ───────────────│
 │ (AO) Name      │  identity block: 36px avatar (ink, initials),
 │      Personal  │  sub = business name or "Personal"
@@ -87,7 +91,8 @@ Lucide only. Standard sizes: **16** (inline with text/controls), **18** (sidenav
 - Surface: sidebar `wash`, content `paper` — depth without shadows.
 - Compact engineering-tool density (Vercel-informed, not copied): 32px nav rows, 16px icons, 13px/500 labels, tight 2px rhythm, `MENU` caps label. **Settings lives in MENU after Exports** — no bottom group. Identity block stays as the footer.
 
-- Content header pattern per page: Plex Mono title · Inter description · actions right (year Select + primary). No breadcrumbs.
+- Content header pattern per page: Inter title · description · actions right (year Select + primary). No breadcrumbs.
+- Tablet (768–1023): 64px icon rail (logo mark, section icons with tooltips, avatar, sign out).
 - Collapsible sidebar: v-next; fixed 240 for now.
 - Sign out / change passcode / reset live in **Settings** + identity menu.
 
@@ -100,7 +105,7 @@ Lucide only. Standard sizes: **16** (inline with text/controls), **18** (sidenav
 
 ### Global state
 
-- **Year** is a cross-cutting lens: every list defaults to the selected year; stored per session, not per profile.
+- **Year** is a cross-cutting lens: every list defaults to the selected year; stored per session (in memory, `lib/year.ts`), not per profile. A `?year=` in the URL wins and becomes the selection.
 - **Currency** comes from the profile record and feeds one `formatMoney(kobo, currency)` in `@simple-tax/core` (replaces hardcoded NGN in `formatNaira`).
 
 ---
@@ -125,6 +130,17 @@ Per profile:
 - Unlock: web sends passcode → API unwraps DEK → holds it **in memory**, keyed by a random session id. Web keeps the session id in memory only (never localStorage).
 - **Lock** (manual or relaunch) / **Sign out**: session destroyed, DEK dropped. Relaunch always lands on `/lock` (or `/setup` when no profiles exist).
 
+### As built (migration `0001_profiles_encrypted_records`, 2026-11-04)
+
+- Every record table has `user_id` and a `payload` column: AES-256-GCM ciphertext of the sensitive fields (names, notes, amounts) bound to the table name. Plaintext: ids, `date`, `tax_year`, links.
+- Receipt pages (JPEG) and export PDFs are encrypted on disk with the DEK. `GET /files/:name` and `GET /exports/:id/file` decrypt for the owning session only; links carry `?s=<session>` because `<img>`/`<a>` can't send headers.
+- The recovery code is also stored encrypted with the DEK (`recovery_code_enc`) so Settings can reveal it after a passcode check; regenerating re-wraps the DEK and invalidates the old code.
+- **401 = no unlocked session** (web goes to `/lock`). **403 = wrong passcode/recovery code**, body `{ attemptsLeft, retryAfterMs }`; 5 failures → 30s cooldown per profile, tracked in API memory.
+- API listens on 127.0.0.1 with CORS limited to the web origin; migrations run on startup.
+- **Legacy import:** the migration renames the pre-profile tables to `legacy_*`; the first profile created inherits those rows (re-encrypted), year settings become rent/life-assurance reliefs, then the legacy tables and plaintext files are removed.
+- **Backup** (`.simpletax`): JSON envelope around one blob sealed with the DEK — all records, receipt pages, reliefs, tax reviews, display settings — plus the DEK wrapped by the passcode and recovery code as they were at backup time. The same profile opens it directly; any other profile (e.g. on a new machine) opens it with that old passcode or recovery code. Restore previews counts, needs the current profile's passcode, and puts the current data back if anything fails.
+- Other tables: `reliefs`, `exports` (status generating/ready/failed, PDF made with pdfkit + bundled Noto Sans for ₦), `tax_reviews` (a profile's "I checked the bands" for a year).
+
 ### DB — `users` table (drizzle, migration)
 
 ```
@@ -139,7 +155,9 @@ users
   dek_wrapped_by_passcode blob not null
   recovery_salt           blob not null
   dek_wrapped_by_recovery blob not null
+  recovery_code_enc       text not null          -- recovery code sealed with the DEK
   hint                    text
+  auto_lock_minutes       integer dflt 10        -- 0 = never
   created_at / updated_at text
 ```
 
@@ -154,7 +172,15 @@ Sensitive tables (`income`, `expenses`, `employment`, …) gain `user_id` + encr
 | `POST /sessions` | Unlock with `{profileId, passcode}` → `{sessionId}` |
 | `POST /sessions/recover` | `{profileId, recoveryCode, newPasscode}` → new session (passcode reset) |
 | `POST /sessions/:id/lock` | Lock/logout — drop DEK |
-| `POST /profiles/:id/passcode` | Change passcode/hint (requires current passcode) |
+| `GET /profiles/:id/hint` | Lock screen "Show hint" (public by design, D5) |
+| `GET /session` · `PUT /profile` | Signed-in profile; name, business, currency, hint, auto-lock |
+| `POST /profile/passcode` | Change passcode (requires current; other sessions are locked) |
+| `POST /profile/recovery-code` · `/regenerate` | Reveal / replace the recovery code (requires passcode) |
+| `POST /profile/reset` · `POST /profile/delete` | Erase records / delete profile (passcode; delete also needs the exact name) |
+| `GET /backup` · `POST /backup/preview` · `POST /backup/restore` | Encrypted backup and restore |
+| `/years/:y/reliefs`, `/reliefs/:id` | Relief CRUD |
+| `PUT /years/:y/tax-review` | Mark a year's bands as reviewed |
+| `/exports`, `/exports/:id/retry`, `/exports/:id/file` | Export history, generate, retry, download |
 
 ---
 
@@ -163,35 +189,35 @@ Sensitive tables (`income`, `expenses`, `employment`, …) gain `user_id` + encr
 Status: ✅ on board · ◐ partial · ⬜ to design/build.
 
 ### Core loop
-1. ◐ **First run** → F23 setup → empty Side income → record payout → list with one row.
-2. ✅→⬜ **Record payout** — form designed (desktop); post-save return/feedback to spec (toast + row visible).
-3. ✅→⬜ **Validation** — error input/caption designed; full-form invalid pattern (summary + scroll-to-first).
-4. ⬜ **Edit payout** — same form prefilled, from row/card Edit.
-5. ⬜ **Delete payout** — AlertDialog confirm; entry from row overflow / edit form.
-6. ◐ **Attach proof while recording** — dropzone designed; chosen/uploading/attached-list states to spec.
-7. ⬜ **Manage receipts later** — "2 receipts" → viewer → add/remove.
-8. ⬜ **Link job cost to payout** — *the* differentiator; decision: link from cost form (pick payout) v1.
-9. ⬜ **Standalone cost → link later.**
-10. ⬜ **Cross-year cost attribution** — inline explanation mechanism.
-11. ◐ **Withholding tax + credit tracking** — "Deducted in YYYY" lifecycle.
-12. ⬜ **Resolve missing amount** — chip → edit with field focused.
+1. ✅ **First run** → F23 setup → empty Side income → record payout → list with one row.
+2. ✅ **Record payout** — form designed (desktop); post-save return/feedback to spec (toast + row visible).
+3. ◐ **Validation** (native required/format checks + error toasts; no summary-and-scroll yet) — error input/caption designed; full-form invalid pattern (summary + scroll-to-first).
+4. ✅ **Edit payout** — same form prefilled, from row/card Edit.
+5. ✅ **Delete payout** — AlertDialog confirm; entry from row overflow / edit form.
+6. ✅ **Attach proof while recording** — dropzone designed; chosen/uploading/attached-list states to spec.
+7. ✅ **Manage receipts later** — "2 receipts" → viewer → add/remove.
+8. ✅ **Link job cost to payout** — *the* differentiator; decision: link from cost form (pick payout) v1.
+9. ✅ **Standalone cost → link later.**
+10. ✅ **Cross-year cost attribution** — inline explanation mechanism.
+11. ✅ **Withholding tax + credit tracking** — "Deducted in YYYY" lifecycle.
+12. ⬜ **Resolve missing amount** (not built) — chip → edit with field focused.
 
 ### Other sections
-13. ⬜ **Expenses CRUD** (mirrors payouts). 14. ⬜ **Salary** (employer, payslips, PAYE). 15. ⬜ **Reliefs**. 16. ⬜ **Overview** (combined picture, drill-down, currency-aware).
+13. ✅ **Expenses CRUD** (mirrors payouts). 14. ✅ **Salary** (employer, payslips, PAYE). 15. ✅ **Reliefs**. 16. ✅ **Overview** (combined picture, drill-down, currency-aware).
 
 ### Report
-17. ◐ **Exports page** — **Export report modal** (scope: current year / all years, include-receipts switch, PDF note), generating state, printable PDF layout, and **exports history**: every export tracked with date, scope, years, format, size and status (Ready / Generating / Failed) with re-download and retry.
+17. ✅ **Exports page** — **Export report modal** (scope: current year / all years, include-receipts switch, PDF note), generating state, printable PDF layout, and **exports history**: every export tracked with date, scope, years, format, size and status (Ready / Generating / Failed) with re-download and retry.
 
 ### Access & system
-18. ⬜ **Year switch** — desktop Select, mobile sheet; empty-year state.
-19. ◐ **Load failure → retry.** 20. ✅→⬜ **Saving + post-save feedback** (Sonner toast convention).
-21. ⬜ **Mobile nav sheet.** 22. ⬜ **Responsive form + table views (tablet 834 / mobile 390).**
-23. ⬜ **F23 Setup wizard** — steps: ① Profile (name, business?, **currency**) → ② Passcode (create + confirm + optional hint) → ③ Recovery code (reveal once, copy, "saved it" checkbox) → done → app. Skippable nothing; back always available.
-24. ⬜ **F24 Unlock** — profile picker (cards w/ avatar initials, name, currency) → passcode pad → in. Wrong-PIN inline error; 5 attempts → 30s cooldown. "Show hint" reveals plaintext hint. "Use another profile" returns to picker.
-25. ⬜ **F25 Recovery** — "Forgot passcode?" → recovery code entry → set new passcode (+ optional new hint) → DEK re-wrapped → session starts.
-26. ⬜ **F26 Change passcode** — Settings; requires current passcode; re-wraps DEK; optional new hint.
-27. ⬜ **F27 Lock** — sidebar/Sheet "Lock now"; **relaunch always locked** (D4).
-28. ⬜ **F28 Sign out / Switch profile** — session ends → profile picker.
+18. ✅ **Year switch** — desktop Select, mobile sheet; empty-year state.
+19. ◐ **Load failure → retry.** 20. ✅ **Saving + post-save feedback** (Sonner toast convention).
+21. ✅ **Mobile nav sheet.** 22. ✅ **Responsive form + table views (tablet 834 / mobile 390).**
+23. ✅ **F23 Setup wizard** — steps: ① Profile (name, business?, **currency**) → ② Passcode → ③ Confirm → ④ Recovery (hint, code, copy, "saved it" checkbox) → done → app. Skippable nothing; back always available.
+24. ✅ **F24 Unlock** — profile picker (cards w/ avatar initials, name, currency) → passcode pad → in. Wrong-PIN inline error; 5 attempts → 30s cooldown. "Show hint" reveals plaintext hint. "Use another profile" returns to picker.
+25. ✅ **F25 Recovery** — "Forgot passcode?" → recovery code entry → set new passcode (+ optional new hint) → DEK re-wrapped → session starts.
+26. ✅ **F26 Change passcode** — Settings; requires current passcode; re-wraps DEK; optional new hint.
+27. ✅ **F27 Lock** — sidebar/Sheet "Lock now"; **relaunch always locked** (D4).
+28. ✅ **F28 Sign out / Switch profile** — session ends → profile picker.
 
 ---
 
@@ -201,14 +227,13 @@ Status: ✅ on board · ◐ partial · ⬜ to design/build.
 |---|---|---|---|
 | `/setup` | Wizard card on wash, step indicator | same, 44px targets | each step + invalid |
 | `/lock` | Profile picker ↔ passcode pad | same | error, cooldown, hint shown, recovery entry |
-| `/` Overview | sidenav shell, metric hero | stacked cards | empty (no profiles data) |
-| `/income` | metrics + table | stacked records | empty, loading, error, year-empty |
-| `/expenses` | comparison table | stacked | same |
-| `/salary` | table | stacked | same |
-| `/reliefs` | list | stacked | empty |
+| `/` Overview | summary band, BY SOURCE, TAX SNAPSHOT, bands | stacked cards | first use, estimate unavailable, unverified warning |
+| `/income`, `/income/$id` | search · filters · summary · table; payout details page | rail / stacked cards + action menu | empty, no matches, year-empty |
+| `/expenses`, `/expenses/$id` | same pattern, "Deducted in YYYY" chip | same | same |
+| `/salary`, `/salary/$id` | same pattern, duplicate-period review | same | same |
+| `/reliefs` | TOTAL RELIEFS band, TYPE·DETAIL·AMOUNT table | stacked | empty |
 | `/exports` | history table (DATE · SCOPE with size subline · YEARS · FORMAT · STATUS · ACTION); **Export report opens a modal** | full-width trigger button + stacked history cards (size in scope line) | generating · ready · failed · retry |
-| `/report` | print-ready summary | view-only | generating, done |
-| `/settings` | sections: profile, security (passcode, hint, reset) | same | confirm dialogs |
+| `/settings` | Profile · Security · Backup & restore · Tax · Reset-or-remove cards | single column | every action in a dialog |
 
 ---
 
@@ -220,32 +245,26 @@ Button (variants × sizes 40/44) · Input · Label · Form (label/control/captio
 
 ### Custom SimpleTax components (built in `apps/web/src/components/`)
 
-| Component | Anatomy / notes |
-|---|---|
-| `AppShell` | Sidebar + content + year context; guards session |
-| `PageHeader` | **Plex Mono title** · Inter description · actions — **no breadcrumbs** on nav-based screens |
-| `Logo` / `Logo Mark` | reusable components (library): 28px ink lettermark tile + `SimpleTax.` wordmark / tile only. Every instance is a ref — edit the component once, updates everywhere. Auth screens place the Logo **above** the card on the wash, never inside it. |
-| `MetricStat` | mono-caps label / two-tier figure (36 desktop · 17 tablet · 28 mobile) / caption; the payoff metric (net) emphasized in `action` |
-| `SummaryBand` | wash band (radius 8, 18×24 pad) holding the page's MetricStats; hairline separators stretch full height; desktop + tablet |
-| `SummaryCard` | wash card (mobile, 16px pad · 12px gap), 3-section grid: head group (mono-caps label + big two-tier figure, 6px) → horizontal hairline → two-column split, **no vertical divider — the standout figure (net) sits alone at the bottom-right in `action`**. Only for 3-figure cards; 1–2 figure cards (Expenses, Reliefs) exempt |
-| `PayoutTable` / `PayoutCard` | compact desktop rows (10px pad, 13px body / 12px secondary) / mobile stacks; mono-caps column heads (RECEIVED · CLIENT / PROJECT · GROSS · JOB COSTS · NET KEPT · ACTIONS) |
-| `EmptyState` | title · body · primary action ("No payouts yet") |
-| `ErrorState` | title · body · Retry ("Couldn't load records") |
-| `FootnoteNote` | wash strip, bold lead + explanation ("Gross ≠ net.") |
-| `MoneyInput` | ₦-symbol prefix from profile currency, tabular, >0 rule |
-| `DateField` | `dd / mm / yyyy` segmented |
-| `YearSelect` | Select bound to year context |
-| `FileDropzone` | idle / uploading / attached list (receipts) |
-| `ExportDialog` | modal on 40% ink scrim: scope radios + include-receipts switch + Cancel / Export actions; opened by any Export report button |
-| `ProfileCard` | picker card: avatar initials, name, business, currency |
-| `PasscodePad` | InputOTP 6, dot masking, error/cooldown states |
-| `RecoveryCodeDisplay` | mono 5×5 code, copy button, "saved it" checkbox |
-| `CurrencySelect` | flag-less select: symbol + name + code |
-| `IdentityBlock` | sidebar footer: avatar, name, Lock now |
+| Component | File | Notes |
+|---|---|---|
+| `AppShell` | `app-shell.tsx` | 240px sidebar ≥1024 · 64px icon rail 768–1023 · 56px header + 296px Sheet <768; identity footer (sign out); inactivity auto-lock |
+| `Logo` / `LogoMark` | `logo.tsx` | 28px ink tile + `SimpleTax.`; auth screens place it above the card |
+| `PageHeader` | `page-header.tsx` | Inter title · description · actions (year select + primary); actions row drops below on mobile |
+| `YearSelect` | `kit.tsx` | sets `?year=`; year is session-wide |
+| `SummaryBand` / `Figure` | `kit.tsx` | wash band with rules; two-tier figures; on mobile the lead metric sits above a split row |
+| `BorderedTable` · `TableSection` · `TableHead` · `TableRow` · `MobileRow` | `kit.tsx` | one section per breakpoint so first/last-row rules hold; grid templates keep head and rows aligned |
+| `RowAction` · `ActionsMenu` | `kit.tsx` | inline Edit/Delete; anchored dropdown for "More"/"…" (D17) |
+| `FormDialog` · `DialogActions` · `ConfirmDelete` | `kit.tsx` | 420px dialog, focus to first field; Delete left / Cancel + primary right; destructive confirm (D16) |
+| `FormField` · `SelectField` · `SearchField` · `Pagination` | `kit.tsx` | 40/44px controls; `* ` required, `· Optional` |
+| `EmptyState` · `Footnote` · `WarningBanner` | `kit.tsx` | board "Empty · Contextual guidance"; wash strip with bold lead; warning strip |
+| `PendingFiles` · `ReceiptsDialog` · `ReceiptPreview` | `receipts.tsx` | dropzone + uploaded list; manage/remove; paged in-app preview with "can't preview" state |
+| `PayoutDialog` · `ExpenseDialog` · `PayslipDialog` | `*-dialog.tsx` | record/edit forms; payslip duplicate-period review |
+| `DetailCard` · `Breakdown` · `InfoList` · `BackLink` · `MobileActionBar` | `detail.tsx` | record details pages |
+| `AuthLayout` · `PasscodePad` · `RevealToggle` | `auth-layout.tsx`, `passcode-pad.tsx` | wash + logo + 400/480 card; six masked boxes |
 
 ---
 
-## 7 · Build order
+## 7 · Build order (all steps done 2026-11-04; branch `feat/design-alignment`)
 
 1. **This doc** ✅ → review.
 2. **Board:** sidenav swap on desktop screen · Access panel (setup steps, unlock) · component sheet · mobile sheet state.
@@ -267,7 +286,7 @@ Interactions are not duplicated: one shared interaction section per screen famil
 
 **Card & auth rules (added):** card footer actions (primary CTA / action rows) always get 10px extra space above them — forms never crowd their buttons. Auth screens center everything: the Logo lockup is centered above the card on every viewport, and identity blocks (avatar · name · prompt) are center-aligned. Back buttons carry a `chevron-left` icon before the label.
 
-**Setup wizard v2 (chosen option C):** one question per step — ① Profile ② Passcode ③ Confirm ④ Recovery (hint + recovery code + saved-it gate live together on ④). Auth cards are 480px wide (full-width mobile), centered grammar: centered Plex Mono title/caption, centered mono-caps pad labels with centered OTP pads, left-labeled free-text fields, 10px footer spacer. **Step indicators:** numbers + labels on desktop/tablet; **numbers only on mobile**. Board rows are ordered by user flow: SPEC → 01 Setup → 02 Lock → 03 Overview → 04 Side income → 05 Exports.
+**Setup wizard v2 (chosen option C):** one question per step — ① Profile ② Passcode ③ Confirm ④ Recovery (hint + recovery code + saved-it gate live together on ④). Auth cards are 480px wide (full-width mobile), centered grammar: centered Inter title/caption, centered mono-caps pad labels with centered OTP pads, left-labeled free-text fields, 10px footer spacer. **Step indicators:** numbers + labels on desktop/tablet; **numbers only on mobile**. Board rows are ordered by user flow: SPEC → 01 Setup → 02 Lock → 03 Overview → 04 Side income → 05 Exports.
 
 **Screens complete (board rows 06–09):** Expenses (summary band TOTAL/LINKED/UNLINKED, DataTable DATE·DESCRIPTION·LINKED-TO·AMOUNT·ACTIONS with cross-year chip, edit + destructive delete per row; mobile stacked with top-rule framing). Salary (GROSS PAY/PAYE WITHHELD/NET PAY band, payslip table PERIOD·EMPLOYER·GROSS·PAYE·NET; "PAYE is credit" footnote). Reliefs (single-metric TOTAL RELIEFS CLAIMED band, TYPE·DETAIL·AMOUNT table). Settings (section cards — PROFILE / SECURITY / DATA / TAX — ledger rows with label·value·action; destructive Reset row; verified-bands switch).
 

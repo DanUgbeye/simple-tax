@@ -166,7 +166,11 @@ try {
   check("restore brings records back", (await call("POST", "/backup/restore", rf, s4)).status === 200 && (await call("GET", "/years/2026/income", undefined, s4)).json[0]?.client === "BackupCo");
   const xf = new FormData(); xf.append("files", new File([bkBytes], "b.simpletax"));
   const s5 = (await call("POST", "/profiles", { name: "Third", currency: "NGN", passcode: "999999", recoveryCode: "ABCDE-FGHJK-MNPQR-STUVW-XYZ23" })).json.sessionId;
-  check("another profile can't open the backup", (await call("POST", "/backup/preview", xf, s5)).status === 400);
+  check("another profile can't open the backup without a secret", (await call("POST", "/backup/preview", xf, s5)).json.code === "needs-secret");
+  const wf = new FormData(); wf.set("secret", "000000"); wf.append("files", new File([bkBytes], "b.simpletax"));
+  check("wrong secret doesn't open it", (await call("POST", "/backup/preview", wf, s5)).status === 400);
+  const sf = new FormData(); sf.set("passcode", "999999"); sf.set("secret", regen.toLowerCase()); sf.append("files", new File([bkBytes], "b.simpletax"));
+  check("another profile restores it with the recovery code", (await call("POST", "/backup/restore", sf, s5)).status === 200 && (await call("GET", "/years/2026/income", undefined, s5)).json[0]?.client === "BackupCo");
 
   // delete profile
   check("delete needs exact name", (await call("POST", "/profile/delete", { passcode: "333333", name: "tunde" }, s4)).status === 403);

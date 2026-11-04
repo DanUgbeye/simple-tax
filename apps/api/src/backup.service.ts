@@ -2,14 +2,16 @@ import { BadRequestException, Injectable } from "@nestjs/common";
 import { users, taxReviews as taxReviewTable } from "@simple-tax/db";
 import { eq } from "drizzle-orm";
 import zlib from "node:zlib";
-import { open, seal } from "./crypto";
+import { PASSCODE_WRAP, RECOVERY_WRAP, normaliseRecoveryCode, open, seal, unwrapDek } from "./crypto";
 import { RecordsService, type EmploymentData, type ExpenseData, type IncomeData, type ReliefData } from "./records.service";
 import type { Session } from "./sessions";
 
 /**
  * Backup file (.simpletax): a small JSON envelope around one AES-256-GCM
- * blob, sealed with the profile's data key. Only the same profile can open
- * it — on this device or after restoring the profile with its recovery code.
+ * blob, sealed with the profile's data key. The envelope also carries that
+ * key wrapped by the profile's passcode and recovery code (as they were when
+ * the backup was made), so the backup can be restored into any profile — on
+ * a new machine too — by entering either of them. Without one, it's unreadable.
  *
  * Contents: every record, every receipt page (as JPEG bytes), tax-band
  * reviews and the profile's display settings. Generated PDFs are not
@@ -18,6 +20,16 @@ import type { Session } from "./sessions";
 
 const FORMAT = "simple-tax-backup";
 const VERSION = 1;
+
+type Envelope = {
+  format: string;
+  version: number;
+  profileId: string;
+  createdAt: string;
+  data: string;
+  /** The data key, wrapped as in the users table at backup time (base64). */
+  keys: { dekSalt: string; byPasscode: string; recoverySalt: string; byRecovery: string };
+};
 
 type BackupData = {
   createdAt: string;
@@ -71,13 +83,24 @@ export class BackupService {
       taxReviews: r.db.select().from(taxReviewTable).where(eq(taxReviewTable.userId, s.userId)).all().map(({ taxYear, reviewedAt }) => ({ taxYear, reviewedAt })),
     };
     const blob = seal(s.dek, zlib.gzipSync(JSON.stringify(data)), `backup:${s.userId}`);
-    const envelope = { format: FORMAT, version: VERSION, profileId: s.userId, createdAt: data.createdAt, data: blob.toString("base64") };
+    const b64 = (b: Buffer) => b.toString("base64");
+    const envelope: Envelope = {
+      format: FORMAT, version: VERSION, profileId: s.userId, createdAt: data.createdAt, data: b64(blob),
+      keys: {
+        dekSalt: b64(user.dekSalt), byPasscode: b64(user.dekWrappedByPasscode),
+        recoverySalt: b64(user.recoverySalt), byRecovery: b64(user.dekWrappedByRecovery),
+      },
+    };
     const day = data.createdAt.slice(0, 10);
     return { name: `simpletax-backup-${day}.simpletax`, data: Buffer.from(JSON.stringify(envelope)) };
   }
 
-  private read(s: Session, file: Buffer): BackupData {
-    let envelope: { format?: string; version?: number; profileId?: string; data?: string };
+  /**
+   * Opens a backup. Same profile: the session key. Another profile: `secret`
+   * must be the passcode or recovery code the backup's profile had then.
+   */
+  private async read(s: Session, file: Buffer, secret?: string): Promise<BackupData> {
+    let envelope: Partial<Envelope>;
     try {
       envelope = JSON.parse(file.toString("utf8"));
     } catch {
@@ -85,16 +108,31 @@ export class BackupService {
     }
     if (envelope.format !== FORMAT || typeof envelope.data !== "string") throw new BadRequestException("That file isn’t a SimpleTax backup.");
     if (envelope.version !== VERSION) throw new BadRequestException("This backup was made by a newer version of SimpleTax.");
-    if (envelope.profileId !== s.userId) throw new BadRequestException("This backup belongs to another profile. Unlock that profile to restore it.");
+    let key = s.dek;
+    if (envelope.profileId !== s.userId) {
+      const k = envelope.keys;
+      if (!secret || !k) {
+        throw new BadRequestException({ statusCode: 400, code: "needs-secret", message: "This backup was made by another profile. Enter that profile’s passcode or recovery code to open it." });
+      }
+      const from = (v: string) => Buffer.from(v, "base64");
+      const found =
+        (await unwrapDek(from(k.byPasscode), secret, from(k.dekSalt), PASSCODE_WRAP)) ??
+        (await unwrapDek(from(k.byRecovery), normaliseRecoveryCode(secret), from(k.recoverySalt), RECOVERY_WRAP));
+      if (!found) throw new BadRequestException({ statusCode: 400, code: "needs-secret", message: "That passcode or recovery code doesn’t open this backup." });
+      key = found;
+    }
     try {
-      return JSON.parse(zlib.gunzipSync(open(s.dek, Buffer.from(envelope.data, "base64"), `backup:${s.userId}`)).toString("utf8")) as BackupData;
+      return JSON.parse(zlib.gunzipSync(open(key, Buffer.from(envelope.data, "base64"), `backup:${envelope.profileId}`)).toString("utf8")) as BackupData;
     } catch {
       throw new BadRequestException("The backup is damaged or was changed after it was made.");
     }
   }
 
-  preview(s: Session, file: Buffer): BackupPreview {
-    const d = this.read(s, file);
+  async preview(s: Session, file: Buffer, secret?: string): Promise<BackupPreview> {
+    return this.summarise(await this.read(s, file, secret));
+  }
+
+  private summarise(d: BackupData): BackupPreview {
     const years = new Set<number>([
       ...d.income.map((x) => Number(x.date.slice(0, 4))),
       ...d.expenses.map((x) => Number(x.date.slice(0, 4))),
@@ -116,10 +154,10 @@ export class BackupService {
    * Replaces every record of the profile with the backup's contents. A copy
    * of the current records is taken first and put back if anything fails.
    */
-  async restore(s: Session, file: Buffer): Promise<BackupPreview> {
-    const d = this.read(s, file);
-    const preview = this.preview(s, file);
-    const safety = this.read(s, (await this.create(s)).data);
+  async restore(s: Session, file: Buffer, secret?: string): Promise<BackupPreview> {
+    const d = await this.read(s, file, secret);
+    const preview = this.summarise(d);
+    const safety = await this.read(s, (await this.create(s)).data);
     try {
       await this.apply(s, d);
     } catch (err) {

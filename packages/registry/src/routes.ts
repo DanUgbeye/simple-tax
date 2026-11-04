@@ -357,14 +357,15 @@ export const routes = {
   previewBackup: {
     method: "POST",
     path: "/backup/preview",
-    fields: z.object({}),
+    /** Only for another profile's backup: its passcode or recovery code. */
+    fields: z.object({ secret: z.string().optional() }),
     files: { name: "files", multiple: false },
     response: backupPreview,
   },
   restoreBackup: {
     method: "POST",
     path: "/backup/restore",
-    fields: z.object({ passcode: z.string() }),
+    fields: z.object({ passcode: z.string(), secret: z.string().optional() }),
     files: { name: "files", multiple: false },
     response: backupPreview,
   },

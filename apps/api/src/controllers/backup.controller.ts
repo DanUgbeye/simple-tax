@@ -34,15 +34,15 @@ export class BackupController {
   @Post(routes.previewBackup.path)
   @HttpCode(200)
   @UseInterceptors(backupFile)
-  preview(@CurrentSession() s: Session, @UploadedFiles() files?: Express.Multer.File[]) {
-    return this.backups.preview(s, single(files));
+  preview(@CurrentSession() s: Session, @Body() body: { secret?: string }, @UploadedFiles() files?: Express.Multer.File[]) {
+    return this.backups.preview(s, single(files), body.secret || undefined);
   }
 
   @Post(routes.restoreBackup.path)
   @HttpCode(200)
   @UseInterceptors(backupFile)
-  async restore(@CurrentSession() s: Session, @Body() body: { passcode?: string }, @UploadedFiles() files?: Express.Multer.File[]) {
+  async restore(@CurrentSession() s: Session, @Body() body: { passcode?: string; secret?: string }, @UploadedFiles() files?: Express.Multer.File[]) {
     await this.profiles.verifyPasscode(s, String(body.passcode ?? ""));
-    return this.backups.restore(s, single(files));
+    return this.backups.restore(s, single(files), body.secret || undefined);
   }
 }

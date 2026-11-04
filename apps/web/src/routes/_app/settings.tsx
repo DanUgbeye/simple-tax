@@ -124,7 +124,7 @@ function SettingsPage() {
 
         <div className="flex flex-col gap-6">
           <Section title="Backup & restore" description="Keep a copy of your records and receipts.">
-            <Setting label="Create backup" value="Records, receipts, reliefs and settings · encrypted for this profile" action={<Action href={backupUrl()}>Create</Action>} />
+            <Setting label="Create backup" value="Records, receipts, reliefs and settings · encrypted; opens with this profile’s passcode or recovery code" action={<Action href={backupUrl()}>Create</Action>} />
             <Setting label="Restore backup" value="Preview contents before replacing current data" action={<Action onClick={() => setModal("restore")}>Select file</Action>} />
             <Setting label="Storage used" value={`${formatBytes(storage.bytes)} of receipts · ${storage.records} records on this device`} />
           </Section>
@@ -596,6 +596,9 @@ function RestoreDialog({ open, onClose }: { open: boolean; onClose: () => void }
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  /** Another profile's backup: its passcode or recovery code, needed to open it. */
+  const [needsSecret, setNeedsSecret] = useState(false);
+  const [secret, setSecret] = useState("");
   const [passcode, setPasscode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -603,10 +606,27 @@ function RestoreDialog({ open, onClose }: { open: boolean; onClose: () => void }
     if (open) {
       setFile(null);
       setPreview(null);
+      setNeedsSecret(false);
+      setSecret("");
       setPasscode("");
       setError(null);
     }
   }, [open]);
+
+  async function openBackup(f: File, withSecret?: string) {
+    setError(null);
+    setBusy(true);
+    try {
+      setPreview(await api.call("previewBackup", { fields: (withSecret ? { secret: withSecret } : {}) as never, files: [f] }));
+    } catch (err) {
+      if (err instanceof ApiError && err.body.code === "needs-secret") {
+        setNeedsSecret(true);
+        if (withSecret) setError(err.message);
+      } else setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <FormDialog
@@ -636,15 +656,9 @@ function RestoreDialog({ open, onClose }: { open: boolean; onClose: () => void }
           e.target.value = "";
           if (!f) return;
           setFile(f);
-          setError(null);
-          setBusy(true);
-          try {
-            setPreview(await api.call("previewBackup", { fields: {} as never, files: [f] }));
-          } catch (err) {
-            setError(errorMessage(err));
-          } finally {
-            setBusy(false);
-          }
+          setNeedsSecret(false);
+          setSecret("");
+          await openBackup(f);
         }}
       />
       {!preview ? (
@@ -654,8 +668,25 @@ function RestoreDialog({ open, onClose }: { open: boolean; onClose: () => void }
               <AppIcon name="upload" />
               {busy ? "Reading backup…" : "Choose backup file"}
             </button>
-            <p className="text-caption text-muted-foreground">A .simpletax file created from this profile</p>
+            <p className="text-caption text-muted-foreground">{file ? file.name : "A .simpletax backup file"}</p>
           </div>
+          {needsSecret && file && (
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (secret.trim()) void openBackup(file, secret.trim());
+              }}
+            >
+              <p className="text-body text-muted-foreground">This backup was made by another profile. Enter the passcode or recovery code that profile had when the backup was made.</p>
+              <FormField label="Passcode or recovery code" required>
+                <Input value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" className="font-mono" placeholder="123456 or 7K2QW-9XM4T-…" />
+              </FormField>
+              <Button type="submit" disabled={busy || !secret.trim()}>
+                {busy ? "Opening…" : "Open backup"}
+              </Button>
+            </form>
+          )}
           {error && (
             <p className="text-caption text-danger" role="alert">
               {error}
@@ -671,7 +702,7 @@ function RestoreDialog({ open, onClose }: { open: boolean; onClose: () => void }
             if (!file) return;
             setBusy(true);
             try {
-              await api.call("restoreBackup", { fields: { passcode } as never, files: [file] });
+              await api.call("restoreBackup", { fields: { passcode, ...(needsSecret ? { secret: secret.trim() } : {}) } as never, files: [file] });
               await router.invalidate();
               toast.success("Backup restored", { description: `From ${longDate(preview.createdAt.slice(0, 10))}` });
               onClose();
@@ -704,7 +735,7 @@ function RestoreDialog({ open, onClose }: { open: boolean; onClose: () => void }
             <AppIcon name="triangle-alert" />
             Every current record and receipt in this profile is replaced. If anything fails, your current data is kept.
           </div>
-          <p className="label-mono">Enter passcode to confirm</p>
+          <p className="label-mono">Enter this profile’s passcode to confirm</p>
           <PasscodePad value={passcode} onChange={setPasscode} invalid={Boolean(error)} label="Current passcode" className="justify-start" />
           {error && <p className="text-caption text-danger">{error}</p>}
         </form>

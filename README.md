@@ -1,8 +1,9 @@
 # SimpleTax
 
-Local-only record of salary, side income and expenses for one person, producing an
-estimated Nigerian personal income tax position and a single printable PDF with
-receipts attached.
+Local-only record of salary, side income, expenses and reliefs, producing an
+estimated Nigerian personal income tax position and a PDF report with receipts
+attached. Several people can keep separate, passcode-protected profiles on one
+machine.
 
 **This produces estimates. It is not tax advice and not a filing tool.**
 
@@ -29,12 +30,26 @@ format drift fails loudly instead of rendering nonsense.
 
 ```bash
 pnpm install
-pnpm db:migrate
-pnpm dev          # api on :3001, web on :3000 (turbo runs both)
+pnpm dev          # api on :3001 (migrates on start), web on :3000
 ```
 
 Everything lives in `data/`. That folder is gitignored — it's your financial
 records, keep it off any remote. Override its location with `DATA_DIR`.
+
+### Profiles and encryption
+
+- Open the app and create a profile: name, currency, a 6-digit passcode and a
+  **recovery code**. Write the recovery code down — with neither it nor the
+  passcode, that profile's data cannot be decrypted by anyone.
+- Names, notes and amounts are stored encrypted with a per-profile key; receipts
+  and exported PDFs are encrypted on disk too. The key only exists unwrapped in
+  the API's memory while a profile is unlocked. Reloading the app locks it.
+- **Upgrading from a version without profiles:** the first profile you create
+  inherits the existing records (they're re-encrypted on the spot). Take a copy of
+  `data/` first.
+- **Backups** (Settings → Backup & restore) are encrypted. They open in the same
+  profile directly, or in any profile — say on a new machine — with the passcode or
+  recovery code the profile had when the backup was made. Keep that code with them.
 
 ## Before you trust a number
 
@@ -114,6 +129,7 @@ layout problem.
 | `pnpm db:generate` | regenerate migrations after editing `packages/db/src/schema.ts` |
 | `pnpm db:migrate` | apply migrations to `data/simple-tax.db` |
 | `pnpm check:tax` | run the tax engine against a worked example |
+| `pnpm --filter @simple-tax/api build && pnpm exec tsx scripts/check-api.mts [old.db] [uploads.tgz]` | 45 end-to-end API checks in a throwaway data folder (optionally seeded with a pre-profiles database) |
 
 ## Editing
 
