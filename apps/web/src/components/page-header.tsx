@@ -20,7 +20,7 @@ export function PageHeader({
         <h1 className="text-title font-semibold tracking-tight text-ink">{title}</h1>
         {description && <p className="text-intro text-muted-foreground">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex w-full items-center gap-2 md:w-auto">{actions}</div>}
     </div>
   );
 }

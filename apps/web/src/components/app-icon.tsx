@@ -1,5 +1,5 @@
 import { Icon } from "@iconify/react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 /**
  * App-level icons (design-system rule D7): Lucide glyph names via the offline

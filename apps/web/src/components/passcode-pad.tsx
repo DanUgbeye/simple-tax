@@ -1,5 +1,5 @@
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 /**
  * PasscodePad — 6-digit OTP entry (D8). Digits render in clear: input-otp has

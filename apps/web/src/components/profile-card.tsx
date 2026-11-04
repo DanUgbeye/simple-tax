@@ -1,6 +1,6 @@
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { AppIcon } from "./app-icon";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 
 /** ProfileCard — the picker card on the lock screen (flow F24). */
 export function ProfileCard({
