@@ -3,6 +3,7 @@ import type { Employment, Expense, Income } from "@simple-tax/core";
 /** Re-sends a payout's current values (used to attach more receipts). */
 export function incomeFields(p: Income) {
   return {
+    sourceId: String(p.sourceId),
     date: p.date,
     client: p.client,
     description: p.description ?? "",
@@ -19,11 +20,12 @@ export function paginate<T>(rows: T[], page: number) {
   return { pages, current, rows: rows.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE) };
 }
 
-export type PayoutOption = { id: number; date: string; client: string; grossAmount: number; taxYear: number };
+export type PayoutOption = { id: number; date: string; client: string; grossAmount: number; taxYear: number; sourceId: number };
 
 /** Re-sends an expense's current values (used to attach more receipts). */
 export function expenseFields(e: Expense) {
   return {
+    sourceId: String(e.sourceId),
     date: e.date,
     vendor: e.vendor ?? "",
     description: e.description ?? "",
@@ -48,10 +50,9 @@ export const CATEGORY_LABEL: Record<string, string> = {
 /** Re-sends a payslip's current values (used to attach more proof). */
 export function salaryFields(s: Employment) {
   return {
+    sourceId: String(s.sourceId),
     taxYear: String(s.taxYear),
-    employer: s.employer,
     periodLabel: s.periodLabel,
-    employmentType: s.employmentType,
     grossPayNaira: String(s.grossPay / 100),
     payeDeductedNaira: String(s.payeDeducted / 100),
     pensionNaira: String(s.pension / 100),
@@ -69,3 +70,6 @@ export const EMPLOYMENT_TYPE_LABEL: Record<string, string> = {
   contract: "Contract",
   other: "Other",
 };
+
+export const SOURCE_TYPE_LABEL: Record<string, string> = { salaried: "Salaried", freelance: "Freelance" };
+export const SOURCE_ICON: Record<string, string> = { salaried: "briefcase", freelance: "banknote" };

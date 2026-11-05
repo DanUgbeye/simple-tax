@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import type { ExportRecord, YearSummary } from "@simple-tax/core";
+import type { ExportRecord, IncomeSource, YearSummary } from "@simple-tax/core";
 import { toast } from "sonner";
 import { api, exportFileUrl } from "@/api";
 import { AppIcon } from "@/components/app-icon";
@@ -39,8 +39,8 @@ export const Route = createFileRoute("/_app/exports")({
   },
   loaderDeps: ({ search: { year } }) => ({ year }),
   loader: async ({ deps }) => {
-    const [{ years }, history] = await Promise.all([api.call("listYears"), api.call("listExports")]);
-    return { years, taxYear: resolveYear(deps.year, years), history };
+    const [{ years }, history, sources] = await Promise.all([api.call("listYears"), api.call("listExports"), api.call("listSources")]);
+    return { years, taxYear: resolveYear(deps.year, years), history, sources };
   },
   component: ExportsPage,
 });
@@ -50,6 +50,7 @@ const COLUMNS_MD = "130px minmax(0,1fr) 80px 120px 110px";
 
 const when = localDateTime;
 const scope = (e: ExportRecord) => (e.includeReceipts ? "Full report" : "Report without receipts");
+type Picked = { years: number[]; includeReceipts: boolean; sourceIds: number[] | null };
 const yearsLabel = (e: ExportRecord) => (e.years.length > 3 ? `${e.years[0]}–${e.years.at(-1)}` : e.years.join(", "));
 
 function StatusChip({ e }: { e: ExportRecord }) {
@@ -67,10 +68,11 @@ function StatusChip({ e }: { e: ExportRecord }) {
 }
 
 function ExportsPage() {
-  const { years, taxYear, history } = Route.useLoaderData();
+  const { years, taxYear, history, sources } = Route.useLoaderData();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [preview, setPreview] = useState<{ years: number[]; includeReceipts: boolean } | null>(null);
+  const [preview, setPreview] = useState<Picked | null>(null);
+  const sourceNames = (e: ExportRecord) => (e.sourceIds ? e.sourceIds.map((id) => sources.find((x) => x.id === id)?.name ?? "Deleted source").join(", ") : null);
   const [removing, setRemoving] = useState<ExportRecord | null>(null);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -99,15 +101,26 @@ function ExportsPage() {
   }, [history, query]);
   const paged = paginate(visible, page);
 
-  const generate = async (years: number[], includeReceipts: boolean) => {
+  const generate = async ({ years, includeReceipts, sourceIds }: Picked) => {
     try {
-      const e = await api.call("createExport", { body: { years, includeReceipts } });
+      const e = await api.call("createExport", { body: { years, includeReceipts, sourceIds } });
       setWatching((w) => [...w, e.id]);
       setPreview(null);
       await router.invalidate();
       toast("Generating report", { description: `${includeReceipts ? "Full report" : "Report without receipts"} · ${years.join(", ")}` });
     } catch (err) {
       toast.error("Couldn’t start the export", { description: errorMessage(err) });
+    }
+  };
+  /** Stops a report that is still generating; nothing is kept. */
+  const cancel = async (e: ExportRecord) => {
+    try {
+      await api.call("deleteExport", { params: { id: e.id } });
+      setWatching((w) => w.filter((x) => x !== e.id));
+      await router.invalidate();
+      toast("Export cancelled", { description: `${scope(e)} · ${yearsLabel(e)}` });
+    } catch (err) {
+      toast.error("Couldn’t cancel the export", { description: errorMessage(err) });
     }
   };
   const retry = async (e: ExportRecord) => {
@@ -139,7 +152,11 @@ function ExportsPage() {
           Retry
         </RowAction>
       )}
-      {e.status !== "generating" && (
+      {e.status === "generating" ? (
+        <RowAction icon="x" tone="muted" onClick={() => void cancel(e)} label={`Cancel export from ${when(e.createdAt)}`}>
+          Cancel
+        </RowAction>
+      ) : (
         <RowAction icon="trash-2" tone="danger" onClick={() => setRemoving(e)} label={`Delete export from ${when(e.createdAt)}`}>
           Delete
         </RowAction>
@@ -193,7 +210,9 @@ function ExportsPage() {
                   <span className="text-caption text-muted-foreground">{when(e.createdAt)}</span>
                   <span className="min-w-0">
                     <span className="block truncate font-medium">{scope(e)}</span>
-                    <span className="block text-caption text-muted-foreground">{e.status === "generating" ? "Preparing…" : e.sizeBytes ? formatBytes(e.sizeBytes) : "—"}</span>
+                    <span className="block truncate text-caption text-muted-foreground">
+                      {[sourceNames(e), e.status === "generating" ? "Preparing…" : e.sizeBytes ? formatBytes(e.sizeBytes) : "—"].filter(Boolean).join(" · ")}
+                    </span>
                   </span>
                   <span>{yearsLabel(e)}</span>
                   <span>PDF</span>
@@ -225,6 +244,7 @@ function ExportsPage() {
                   </div>
                   <p className="text-caption text-muted-foreground">
                     {when(e.createdAt)} · PDF{e.sizeBytes ? ` · ${formatBytes(e.sizeBytes)}` : ""}
+                    {sourceNames(e) ? ` · ${sourceNames(e)}` : ""}
                   </p>
                   {e.status !== "generating" && (
                     <div className="flex gap-2">
@@ -260,9 +280,10 @@ function ExportsPage() {
         onOpenChange={setOpen}
         years={years}
         taxYear={taxYear}
-        onPreview={(ys, includeReceipts) => {
+        sources={sources.filter((x) => !x.archived)}
+        onPreview={(p) => {
           setOpen(false);
-          setPreview({ years: ys, includeReceipts });
+          setPreview(p);
         }}
       />
       <PreviewDialog
@@ -299,17 +320,22 @@ function ExportDialog({
   onOpenChange,
   years,
   taxYear,
+  sources,
   onPreview,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   years: number[];
   taxYear: number;
-  onPreview: (years: number[], includeReceipts: boolean) => void;
+  sources: IncomeSource[];
+  onPreview: (p: Picked) => void;
 }) {
   const [scope, setScope] = useState<"current" | "selected" | "all">("current");
   const [picked, setPicked] = useState<number[]>([taxYear]);
   const [receipts, setReceipts] = useState(true);
+  /** null = every source. */
+  const [only, setOnly] = useState<number[] | null>(null);
+  const partial = only !== null && only.length < sources.length;
   useEffect(() => {
     if (open) setPicked((p) => (p.length ? p : [taxYear]));
   }, [open, taxYear]);
@@ -327,7 +353,11 @@ function ExportDialog({
           <Button variant="outline" className="px-3" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button className="px-3.5" disabled={chosen.length === 0} onClick={() => onPreview([...chosen].sort((a, b) => a - b), receipts)}>
+          <Button
+            className="px-3.5"
+            disabled={chosen.length === 0 || (only !== null && only.length === 0)}
+            onClick={() => onPreview({ years: [...chosen].sort((a, b) => a - b), includeReceipts: receipts, sourceIds: partial ? only : null })}
+          >
             <AppIcon name="eye" />
             Preview report
           </Button>
@@ -375,6 +405,36 @@ function ExportDialog({
           </p>
         </div>
       )}
+      {sources.length > 1 && (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-caption font-medium text-ink">Income sources *</p>
+          <div className="flex flex-wrap gap-2">
+            {sources.map((x) => {
+              const on = only === null || only.includes(x.id);
+              return (
+                <button
+                  key={x.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    const current = only ?? sources.map((y) => y.id);
+                    setOnly(on ? current.filter((id) => id !== x.id) : [...current, x.id]);
+                  }}
+                  className={cn("flex h-9 items-center gap-1.5 rounded-md border px-3 text-control font-medium pointer-coarse:h-11", on ? "border-action bg-action-tint text-action" : "border-rule text-ink hover:bg-wash")}
+                >
+                  {on && <AppIcon name="check" className="size-3.5" />}
+                  {x.name}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-caption text-muted-foreground">
+            {partial
+              ? `${only!.length} of ${sources.length} selected · a partial report lists only these sources, with their share of the total estimated tax computed on all income for each year.`
+              : `All ${sources.length} sources`}
+          </p>
+        </div>
+      )}
       <div className="flex flex-col gap-1">
         <label className="flex h-10 items-center gap-2.5 text-control text-ink pointer-coarse:h-11">
           <Checkbox checked={receipts} onCheckedChange={(v) => setReceipts(v === true)} />
@@ -393,10 +453,10 @@ function PreviewDialog({
   onEdit,
   onGenerate,
 }: {
-  value: { years: number[]; includeReceipts: boolean } | null;
+  value: Picked | null;
   onClose: () => void;
   onEdit: () => void;
-  onGenerate: (years: number[], includeReceipts: boolean) => Promise<void>;
+  onGenerate: (p: Picked) => Promise<void>;
 }) {
   const profile = useProfile();
   const money = useMoney();
@@ -410,6 +470,9 @@ function PreviewDialog({
     void Promise.all(value.years.map((year) => api.call("getSummary", { params: { year } }))).then(setSummaries, () => setSummaries([]));
   }, [value]);
   const s = summaries?.[page];
+  const inScope = (id: number) => !value?.sourceIds || value.sourceIds.includes(id);
+  const picked = s?.sources.filter((x) => inScope(x.id)) ?? [];
+  const allocated = picked.reduce((n, x) => n + x.taxShare, 0);
   const unverified = summaries?.some((x) => !x.tax.verified && !x.tax.configMissing);
 
   return (
@@ -417,7 +480,11 @@ function PreviewDialog({
       open={value !== null}
       onOpenChange={(o) => !o && onClose()}
       title="Export preview"
-      subtitle={value ? `${value.includeReceipts ? "Full report" : "Report without receipts"} · ${value.years.join(", ")}` : undefined}
+      subtitle={
+        value
+          ? [value.includeReceipts ? "Full report" : "Report without receipts", value.years.join(", "), ...(value.sourceIds ? [`${value.sourceIds.length} income sources`] : [])].join(" · ")
+          : undefined
+      }
       width={440}
       footer={
         <div className="flex flex-wrap justify-end gap-2">
@@ -430,7 +497,7 @@ function PreviewDialog({
             onClick={async () => {
               if (!value) return;
               setBusy(true);
-              await onGenerate(value.years, value.includeReceipts);
+              await onGenerate(value);
               setBusy(false);
             }}
           >
@@ -451,18 +518,31 @@ function PreviewDialog({
               {profile?.businessName && <p className="text-caption text-muted-foreground">{profile.businessName}</p>}
             </div>
             <div className="h-0.5 bg-ink" />
-            {[
-              ["Income", s.tax.totalIncome],
-              ["Est. tax", s.tax.configMissing ? null : s.tax.taxDue],
-              ["Net kept", s.tax.configMissing ? null : s.tax.totalIncome - s.tax.taxDue],
-            ].map(([k, v]) => (
+            {(value?.sourceIds
+              ? [
+                  ["Income · these sources", picked.reduce((n, x) => n + x.gross, 0)],
+                  ["Allocated tax", s.tax.configMissing ? null : allocated],
+                  ["Net after allocated tax", s.tax.configMissing ? null : picked.reduce((n, x) => n + x.net, 0) - allocated],
+                ]
+              : [
+                  ["Income", s.tax.totalIncome],
+                  ["Est. tax", s.tax.configMissing ? null : s.tax.taxDue],
+                  ["Net kept", s.tax.configMissing ? null : s.tax.totalIncome - s.tax.taxDue],
+                ]
+            ).map(([k, v]) => (
               <div key={k as string} className="flex justify-between text-caption">
                 <span className="text-muted-foreground">{k}</span>
                 <span className="font-medium text-ink tabular-nums">{v === null ? "Unavailable" : money(v as number)}</span>
               </div>
             ))}
+            {value?.sourceIds && !s.tax.configMissing && (
+              <p className="text-caption text-muted-foreground">
+                Allocated share of {money(s.tax.taxDue)} total estimated tax, computed on all income for {s.taxYear}.
+              </p>
+            )}
             <p className="text-caption text-muted-foreground">
-              {s.incomes.length} payouts · {s.expenses.length} expenses · {s.salary.length} payslips · {s.reliefs.length} reliefs
+              {s.incomes.filter((x) => inScope(x.sourceId)).length} payouts · {s.expenses.filter((x) => inScope(x.sourceId)).length} expenses ·{" "}
+              {s.salary.filter((x) => inScope(x.sourceId)).length} payslips · {s.reliefs.length} reliefs
             </p>
           </div>
         )}

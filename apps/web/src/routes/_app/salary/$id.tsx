@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router"
 import { toast } from "sonner";
 import { api } from "@/api";
 import { AppIcon } from "@/components/app-icon";
-import { BackLink, Breakdown, CURRENCY_NAMES, DetailCard, DetailFigure, InfoList, MobileActionBar } from "@/components/detail";
+import { Breakdown, SourceBackLink, CURRENCY_NAMES, DetailCard, DetailFigure, InfoList, MobileActionBar } from "@/components/detail";
 import { ActionsMenu, ConfirmDelete, useMoney } from "@/components/kit";
 import { PayslipDialog } from "@/components/payslip-dialog";
 import { ReceiptPreview, ReceiptsDialog, groupAttachments, receiptMeta, type ReceiptGroup } from "@/components/receipts";
@@ -24,14 +24,16 @@ export const Route = createFileRoute("/_app/salary/$id")({
       api.call("getSalary", { params: { id } }),
       api.call("listAttachments", { query: { employmentId: id } }),
     ]);
-    const existing = await api.call("listSalary", { params: { year: row.taxYear } });
-    return { row, attachments, existing };
+    const [existing, sources] = await Promise.all([api.call("listSalary", { params: { year: row.taxYear } }), api.call("listSources")]);
+    const source = sources.find((x) => x.id === row.sourceId);
+    if (!source) throw new Error("This payslip's income source is missing.");
+    return { row, attachments, existing, source };
   },
   component: PayslipDetails,
 });
 
 function PayslipDetails() {
-  const { row, attachments, existing } = Route.useLoaderData();
+  const { row, attachments, existing, source } = Route.useLoaderData();
   const { year } = Route.useSearch();
   const money = useMoney();
   const currency = useCurrency();
@@ -45,7 +47,7 @@ function PayslipDetails() {
 
   return (
     <div className="flex flex-col gap-4 pb-24 md:gap-5 md:pb-0">
-      <BackLink to="/salary" label="Salary" year={listYear} />
+      <SourceBackLink sourceId={row.sourceId} label={source.name} year={listYear} />
 
       <div className="flex items-center gap-4">
         <div className="min-w-0 flex-1 space-y-1">
@@ -139,6 +141,7 @@ function PayslipDetails() {
         open={modal === "edit"}
         onOpenChange={(o) => !o && setModal(null)}
         taxYear={row.taxYear}
+        source={source}
         existing={existing}
         payslip={row}
         onDelete={() => setModal("delete")}
@@ -164,7 +167,7 @@ function PayslipDetails() {
           try {
             await api.call("deleteSalary", { params: { id: row.id } });
             toast.success("Payslip deleted", { description: label });
-            await navigate({ to: "/salary", search: { year: listYear } });
+            await navigate({ to: "/sources/$id", params: { id: String(row.sourceId) }, search: { year: listYear } });
           } catch (err) {
             toast.error("Couldn’t delete payslip", { description: errorMessage(err) });
           }

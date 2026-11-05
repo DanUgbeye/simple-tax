@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { DropdownMenu } from "radix-ui";
 import { moneyParts, formatMoney } from "@simple-tax/core";
@@ -298,7 +298,7 @@ export function FormField({
   children: ReactNode;
 }) {
   return (
-    <label className="flex flex-col gap-[5px]">
+    <label data-field={label} className="flex flex-col gap-[5px]">
       <span className="text-caption font-medium text-ink">
         {label}
         {required && " *"}
@@ -355,6 +355,7 @@ export function FormDialog({
   title,
   subtitle,
   width = 420,
+  autoFocusName,
   children,
   footer,
 }: {
@@ -363,19 +364,32 @@ export function FormDialog({
   title: string;
   subtitle?: string;
   width?: number;
+  /** Focus this field (by `name`) instead of the first one, e.g. to resolve a missing amount. */
+  autoFocusName?: string;
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  const { invalid, onInvalidCapture, reset } = useValidationSummary();
+  useEffect(() => {
+    if (!open) reset();
+  }, [open, reset]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
+        onInvalidCapture={onInvalidCapture}
+        onSubmitCapture={reset}
         onOpenAutoFocus={(e) => {
           // Start on the first field rather than the close button.
-          const first = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>("input:not([type=hidden]):not(.hidden), [role=combobox]");
+          const root = e.currentTarget as HTMLElement | null;
+          const first =
+            (autoFocusName ? root?.querySelector<HTMLElement>(`[name="${autoFocusName}"]`) : null) ??
+            root?.querySelector<HTMLElement>("input:not([type=hidden]):not(.hidden), [role=combobox]");
           if (first) {
             e.preventDefault();
             first.focus();
+            // Resolving a missing amount: typing replaces the 0.
+            if (autoFocusName && first instanceof HTMLInputElement) first.select();
           }
         }}
         className="max-h-[calc(100dvh-2rem)] gap-3 overflow-y-auto rounded-card border-rule p-5 shadow-none sm:max-w-none"
@@ -395,10 +409,59 @@ export function FormDialog({
             <span className="sr-only">Close</span>
           </DialogClose>
         </div>
+        {invalid.length > 0 && (
+          <div role="alert" className="flex gap-2 rounded-md bg-danger-tint px-3 py-2 text-caption text-danger">
+            <AppIcon name="circle-alert" className="mt-px size-3.5" />
+            <span>
+              {invalid.length === 1 ? "Check this field" : `Check ${invalid.length} fields`}: {invalid.join(", ")}.
+            </span>
+          </div>
+        )}
         {children}
         {footer && <div className="pt-2">{footer}</div>}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Validation summary for long forms: the browser fires `invalid` on each
+ * field that fails its native checks before refusing to submit. Those are
+ * gathered into one list, and the first is scrolled into view (a hidden
+ * select can't take focus, so the browser alone may not show it).
+ */
+function useValidationSummary() {
+  const [invalid, setInvalid] = useState<string[]>([]);
+  const batch = useRef<string[] | null>(null);
+  const reset = useRef(() => setInvalid([])).current;
+  const onInvalidCapture = (e: FormEvent) => {
+    const el = e.target as HTMLElement;
+    const name = el.closest<HTMLElement>("[data-field]")?.dataset.field ?? el.getAttribute("aria-label") ?? el.getAttribute("name") ?? "A field";
+    if (!batch.current) {
+      batch.current = [];
+      el.closest<HTMLElement>("[data-field]")?.scrollIntoView({ block: "center", behavior: "smooth" });
+      // One task, not a microtask: microtasks run between the browser's invalid events.
+      setTimeout(() => {
+        setInvalid([...new Set(batch.current)]);
+        batch.current = null;
+      }, 0);
+    }
+    batch.current.push(name);
+  };
+  return { invalid, onInvalidCapture, reset };
+}
+
+/** Flow 12: a record saved without an amount. Opens its edit dialog on the amount field. */
+export function MissingAmountChip({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex h-6 w-fit items-center gap-1.5 rounded-md bg-warning-tint px-2 text-caption font-medium text-warning hover:underline"
+    >
+      <AppIcon name="circle-alert" className="size-3.5" />
+      Add amount
+    </button>
   );
 }
 
@@ -447,6 +510,7 @@ export function ConfirmDelete({
   body,
   onConfirm,
   confirmLabel = "Delete",
+  tone = "danger",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -454,6 +518,8 @@ export function ConfirmDelete({
   body: ReactNode;
   onConfirm: () => Promise<void> | void;
   confirmLabel?: string;
+  /** "neutral" for confirms that change rather than destroy (archive, restore). */
+  tone?: "danger" | "neutral";
 }) {
   const [busy, setBusy] = useState(false);
   return (
@@ -464,7 +530,7 @@ export function ConfirmDelete({
         <div className="flex justify-end gap-2 pt-2">
           <AlertDialogCancel className="h-control px-3 text-control">Cancel</AlertDialogCancel>
           <Button
-            variant="destructive"
+            variant={tone === "danger" ? "destructive" : "default"}
             disabled={busy}
             className="px-3.5"
             onClick={async () => {
@@ -477,7 +543,7 @@ export function ConfirmDelete({
               }
             }}
           >
-            <AppIcon name="trash-2" />
+            <AppIcon name={tone === "danger" ? "trash-2" : "check"} />
             {confirmLabel}
           </Button>
         </div>
@@ -593,6 +659,10 @@ export function SelectField({
   options,
   name,
   required,
+  optional,
+  placeholder,
+  hint,
+  error,
 }: {
   label: string;
   value?: string;
@@ -600,16 +670,21 @@ export function SelectField({
   options: { value: string; label: string }[];
   name?: string;
   required?: boolean;
+  optional?: boolean;
+  placeholder?: string;
+  hint?: string;
+  error?: string;
 }) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div data-field={label} className="flex flex-col gap-1.5">
       <span className="text-caption font-medium text-ink">
         {label}
         {required && " *"}
+        {optional && " · Optional"}
       </span>
-      <Select value={value} onValueChange={onValueChange} name={name} required={required}>
-        <SelectTrigger aria-label={label} className="w-full border-rule bg-paper font-medium text-ink shadow-none">
-          <SelectValue />
+      <Select value={value || undefined} onValueChange={onValueChange} name={name} required={required}>
+        <SelectTrigger aria-label={label} aria-invalid={error ? true : undefined} className="w-full border-rule bg-paper font-medium text-ink shadow-none">
+          <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
           {options.map((o) => (
@@ -619,6 +694,11 @@ export function SelectField({
           ))}
         </SelectContent>
       </Select>
+      {error ? (
+        <span className="text-caption text-danger">{error}</span>
+      ) : (
+        hint && <span className="text-caption text-muted-foreground">{hint}</span>
+      )}
     </div>
   );
 }

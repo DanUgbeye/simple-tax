@@ -40,12 +40,14 @@ export async function importLegacyRecords(records: RecordsService, s: Session) {
   const expenseIds = new Map<number, number>();
   const jobIds = new Map<number, number>();
 
+  const pick = records.sourcePicker(s);
   db.transaction(() => {
     for (const r of incomes) {
-      incomeIds.set(r.id, records.saveIncome(s, { date: r.date, client: r.client, description: r.description, grossAmount: r.gross_amount, whtDeducted: r.wht_deducted }).id);
+      incomeIds.set(r.id, records.saveIncome(s, { sourceId: pick.side(), date: r.date, client: r.client, description: r.description, grossAmount: r.gross_amount, whtDeducted: r.wht_deducted }).id);
     }
     for (const r of expenses) {
       expenseIds.set(r.id, records.saveExpense(s, {
+        sourceId: pick.side(),
         date: r.date,
         description: r.description || r.vendor,
         vendor: r.description ? r.vendor : null,
@@ -56,7 +58,7 @@ export async function importLegacyRecords(records: RecordsService, s: Session) {
     }
     for (const r of jobs) {
       jobIds.set(r.id, records.saveEmployment(s, {
-        taxYear: r.tax_year, employer: r.employer, periodLabel: r.period_label, employmentType: "full-time",
+        sourceId: pick.salaried(r.employer, "full-time"), taxYear: r.tax_year, periodLabel: r.period_label,
         grossPay: r.gross_pay, payeDeducted: r.paye_deducted, pension: r.pension, nhf: r.nhf, nhis: r.nhis, notes: r.notes,
       }).id);
     }

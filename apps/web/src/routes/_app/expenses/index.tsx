@@ -1,7 +1,7 @@
 import { resolveYear } from "@/lib/year";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
-import type { Expense } from "@simple-tax/core";
+import type { Expense, IncomeSource } from "@simple-tax/core";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { AppIcon } from "@/components/app-icon";
@@ -26,6 +26,7 @@ import {
   TableRow,
   TableSection,
   YearSelect,
+  MissingAmountChip,
   useMoney,
 } from "@/components/kit";
 import { errorMessage, longDate, plural, shortDate } from "@/lib/format";
@@ -34,24 +35,25 @@ import { DeductedChip, expenseDeleteCopy, linkLabel } from "@/lib/expense-links"
 
 export const Route = createFileRoute("/_app/expenses/")({
   validateSearch: (search: Record<string, unknown>) => {
-    const s: { year?: number; link?: number } = {};
+    const s: { year?: number; link?: number; source?: number } = {};
     if (search.year != null) s.year = Number(search.year);
     if (search.link != null) s.link = Number(search.link);
+    if (search.source != null) s.source = Number(search.source);
     return s;
   },
   loaderDeps: ({ search }) => ({ year: search.year }),
   loader: async ({ deps }) => {
     const { years } = await api.call("listYears");
     const taxYear = resolveYear(deps.year, years);
-    const [rows, payouts] = await Promise.all([api.call("listExpenses", { params: { year: taxYear } }), api.call("allIncomes")]);
-    return { years, taxYear, rows, payouts };
+    const [rows, payouts, sources] = await Promise.all([api.call("listExpenses", { params: { year: taxYear } }), api.call("allIncomes"), api.call("listSources")]);
+    return { years, taxYear, rows, payouts, sources };
   },
   component: ExpensesPage,
 });
 
 type Sort = "newest" | "oldest" | "amount";
-type Filters = { linked: "any" | "linked" | "unlinked"; category: string; sort: Sort };
-const NO_FILTERS: Filters = { linked: "any", category: "all", sort: "newest" };
+type Filters = { source: string; linked: "any" | "linked" | "unlinked"; category: string; sort: Sort };
+const NO_FILTERS: Filters = { source: "all", linked: "any", category: "all", sort: "newest" };
 const SORT_LABEL: Record<Sort, string> = { newest: "Newest first", oldest: "Oldest first", amount: "Highest amount" };
 const COLUMNS = "90px minmax(0,1fr) 210px 120px 150px";
 const COLUMNS_MD = "64px minmax(0,1fr) 160px 110px 72px";
@@ -60,21 +62,23 @@ type RowMenu = { title: string; subtitle: string; actions: ActionItem[] };
 
 type Modal =
   | { kind: "create" }
-  | { kind: "edit"; row: Expense }
+  | { kind: "edit"; row: Expense; focus?: string }
   | { kind: "receipts"; row: Expense }
   | { kind: "delete"; row: Expense }
   | { kind: "filters" }
   | null;
 
 function ExpensesPage() {
-  const { years, taxYear, rows, payouts } = Route.useLoaderData();
-  const { link } = Route.useSearch();
+  const { years, taxYear, rows, payouts, sources } = Route.useLoaderData();
+  const { link, source: sourceParam } = Route.useSearch();
+  const sourceById = useMemo(() => new Map(sources.map((x) => [x.id, x])), [sources]);
   const money = useMoney();
   const router = useRouter();
   const navigate = useNavigate();
   const [modal, setModal] = useState<Modal>(null);
   const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  // "View expenses" from a source lands here with ?source=<id>.
+  const [filters, setFilters] = useState<Filters>(() => ({ ...NO_FILTERS, source: sourceParam != null ? String(sourceParam) : "all" }));
   const [page, setPage] = useState(1);
   const close = () => {
     setModal(null);
@@ -98,6 +102,7 @@ function ExpensesPage() {
       .filter(
         (r) =>
           (!q || [r.description, r.vendor ?? ""].some((s) => s.toLowerCase().includes(q))) &&
+          (filters.source === "all" || String(r.sourceId) === filters.source) &&
           (filters.linked === "any" || (filters.linked === "linked") === (r.incomeId != null)) &&
           (filters.category === "all" || r.category === filters.category),
       )
@@ -197,18 +202,18 @@ function ExpensesPage() {
               <TableSection show="desktop">
                 <TableHead columns={COLUMNS} labels={["Date", "Description", "Linked to", "Amount", <span className="block text-right">Actions</span>]} />
                 {paged.rows.map((r) => (
-                  <ExpenseRow key={r.id} view="desktop" row={r} payouts={payouts} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
+                  <ExpenseRow key={r.id} view="desktop" row={r} payouts={payouts} source={sourceById.get(r.sourceId)} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
               <TableSection show="tablet">
                 <TableHead columns={COLUMNS_MD} labels={["Date", "Description", "Linked to", "Amount", <span className="block text-right">Actions</span>]} />
                 {paged.rows.map((r) => (
-                  <ExpenseRow key={r.id} view="tablet" row={r} payouts={payouts} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
+                  <ExpenseRow key={r.id} view="tablet" row={r} payouts={payouts} source={sourceById.get(r.sourceId)} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
               <TableSection show="mobile">
                 {paged.rows.map((r) => (
-                  <ExpenseRow key={r.id} view="mobile" row={r} payouts={payouts} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
+                  <ExpenseRow key={r.id} view="mobile" row={r} payouts={payouts} source={sourceById.get(r.sourceId)} money={money} onOpen={() => openDetails(r)} setModal={setModal} menu={rowActions(r)} />
                 ))}
               </TableSection>
             </BorderedTable>
@@ -217,16 +222,26 @@ function ExpensesPage() {
         </>
       )}
 
-      <ExpenseDialog open={modal?.kind === "create"} onOpenChange={(o) => !o && close()} taxYear={taxYear} payouts={payouts} presetPayoutId={link} />
+      <ExpenseDialog
+        open={modal?.kind === "create"}
+        onOpenChange={(o) => !o && close()}
+        taxYear={taxYear}
+        payouts={payouts}
+        sources={sources}
+        presetSourceId={filters.source !== "all" ? Number(filters.source) : undefined}
+        presetPayoutId={link}
+      />
       {modal?.kind === "edit" && (
         <ExpenseDialog
           open
           onOpenChange={(o) => !o && close()}
           taxYear={taxYear}
           payouts={payouts}
+          sources={sources}
           expense={modal.row}
           onDelete={() => setModal({ kind: "delete", row: modal.row })}
           onManageReceipts={() => setModal({ kind: "receipts", row: modal.row })}
+          focusField={modal.focus}
         />
       )}
       {modal?.kind === "receipts" && (
@@ -261,6 +276,7 @@ function ExpensesPage() {
         open={modal?.kind === "filters"}
         onOpenChange={(o) => !o && close()}
         taxYear={taxYear}
+        sources={sources.filter((x) => !x.archived || rows.some((r) => r.sourceId === x.id))}
         categories={categories}
         value={filters}
         onApply={(f) => {
@@ -273,8 +289,9 @@ function ExpensesPage() {
   );
 }
 
-function LinkCell({ row, payouts }: { row: Expense; payouts: PayoutOption[] }) {
+function LinkCell({ row, payouts, source }: { row: Expense; payouts: PayoutOption[]; source?: IncomeSource }) {
   const l = linkLabel(row, payouts);
+  if (source?.type === "salaried") return <span className="truncate text-caption text-warning">Not deductible</span>;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-1.5">
       {l.cross ? <DeductedChip year={row.taxYear} /> : <span className="truncate text-caption text-muted-foreground">{l.text}</span>}
@@ -286,6 +303,7 @@ function ExpenseRow({
   view,
   row: r,
   payouts,
+  source,
   money,
   onOpen,
   setModal,
@@ -294,6 +312,7 @@ function ExpenseRow({
   view: "desktop" | "tablet" | "mobile";
   row: Expense;
   payouts: PayoutOption[];
+  source?: IncomeSource;
   money: (k: number) => string;
   onOpen: () => void;
   setModal: (m: Modal) => void;
@@ -304,6 +323,7 @@ function ExpenseRow({
     <button type="button" onClick={onOpen} className="flex min-w-0 flex-col items-start gap-0.5 text-left">
       <span className="max-w-full truncate font-medium text-ink hover:underline">{name}</span>
       <span className="max-w-full truncate text-caption text-muted-foreground">
+        {source ? `${source.name} · ` : ""}
         {r.vendor ? `${r.vendor} · ` : ""}
         {CATEGORY_LABEL[r.category] ?? r.category}
       </span>
@@ -314,8 +334,8 @@ function ExpenseRow({
       <TableRow columns={COLUMNS}>
         <span className="text-caption text-muted-foreground">{shortDate(r.date)}</span>
         {title}
-        <LinkCell row={r} payouts={payouts} />
-        <span className="tabular-nums">{money(r.amount)}</span>
+        <LinkCell row={r} payouts={payouts} source={source} />
+        {r.amount === 0 ? <MissingAmountChip onClick={() => setModal({ kind: "edit", row: r, focus: "amountNaira" })} /> : <span className="tabular-nums">{money(r.amount)}</span>}
         <div className="flex items-center justify-end gap-3.5">
           <RowAction icon="pen-line" onClick={() => setModal({ kind: "edit", row: r })} label={`Edit ${name}`}>
             Edit
@@ -331,8 +351,8 @@ function ExpenseRow({
       <TableRow columns={COLUMNS_MD}>
         <span className="text-caption text-muted-foreground">{shortDate(r.date)}</span>
         {title}
-        <LinkCell row={r} payouts={payouts} />
-        <span className="tabular-nums">{money(r.amount)}</span>
+        <LinkCell row={r} payouts={payouts} source={source} />
+        {r.amount === 0 ? <MissingAmountChip onClick={() => setModal({ kind: "edit", row: r, focus: "amountNaira" })} /> : <span className="tabular-nums">{money(r.amount)}</span>}
         <div className="flex justify-end">
           <ActionsMenu {...menu}>
             <Button variant="outline" size="sm" aria-label={`More actions for ${name}`}>
@@ -357,7 +377,7 @@ function ExpenseRow({
         <span className="text-caption text-muted-foreground">
           {shortDate(r.date)} · {l.cross ? "Cross-year" : l.payout ? l.text : "Unlinked"}
         </span>
-        <span className="text-control font-semibold text-ink tabular-nums">{money(r.amount)}</span>
+        {r.amount === 0 ? <MissingAmountChip onClick={() => setModal({ kind: "edit", row: r, focus: "amountNaira" })} /> : <span className="text-control font-semibold text-ink tabular-nums">{money(r.amount)}</span>}
       </div>
       <Button variant="outline" asChild>
         <Link to="/expenses/$id" params={{ id: String(r.id) }} search={{ year: r.taxYear }}>
@@ -373,6 +393,7 @@ function FilterDialog({
   open,
   onOpenChange,
   taxYear,
+  sources,
   categories,
   value,
   onApply,
@@ -380,6 +401,7 @@ function FilterDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   taxYear: number;
+  sources: IncomeSource[];
   categories: string[];
   value: Filters;
   onApply: (f: Filters) => void;
@@ -406,6 +428,12 @@ function FilterDialog({
       }
     >
       <div className="flex flex-col gap-3">
+        <SelectField
+          label="Income source"
+          value={draft.source}
+          onValueChange={(v) => setDraft({ ...draft, source: v })}
+          options={[{ value: "all", label: "All sources" }, ...sources.map((x) => ({ value: String(x.id), label: x.name }))]}
+        />
         <SelectField
           label="Linked to payout"
           value={draft.linked}

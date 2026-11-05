@@ -26,6 +26,7 @@ const RELIEF_LABEL: Record<string, string> = {
 export function toExportDto(e: ExportRow) {
   return {
     id: e.id, createdAt: e.createdAt, years: JSON.parse(e.years) as number[], includeReceipts: e.includeReceipts,
+    sourceIds: e.sourceIds ? (JSON.parse(e.sourceIds) as number[]) : null,
     status: e.status, sizeBytes: e.sizeBytes, error: e.error,
   };
 }
@@ -49,10 +50,14 @@ export class ExportsService {
   }
 
   /** Records the export as "generating" and builds the PDF in the background. */
-  create(s: Session, years: number[], includeReceipts: boolean) {
+  create(s: Session, years: number[], includeReceipts: boolean, sourceIds: number[] | null = null) {
     const sorted = [...new Set(years)].sort((a, b) => a - b);
+    const known = new Set(this.records.sourceList(s).map((x) => x.id));
+    const picked = sourceIds ? [...new Set(sourceIds)].filter((id) => known.has(id)).sort((a, b) => a - b) : null;
+    // Every source picked is the same report as no filter.
+    const scope = picked && picked.length > 0 && picked.length < known.size ? JSON.stringify(picked) : null;
     const row = this.db.insert(exportTable).values({
-      userId: s.userId, years: JSON.stringify(sorted), includeReceipts, status: "generating", createdAt: new Date().toISOString(),
+      userId: s.userId, years: JSON.stringify(sorted), includeReceipts, sourceIds: scope, status: "generating", createdAt: new Date().toISOString(),
     }).returning().get();
     void this.generate(s, row.id);
     return toExportDto(row);
@@ -86,12 +91,14 @@ export class ExportsService {
     const own: Session = { ...s, dek: Buffer.from(s.dek) };
     try {
       const r = this.row(own, id);
-      const pdf = await this.renderPdf(own, JSON.parse(r.years) as number[], r.includeReceipts);
+      const pdf = await this.renderPdf(own, JSON.parse(r.years) as number[], r.includeReceipts, r.sourceIds ? (JSON.parse(r.sourceIds) as number[]) : null);
       await fs.mkdir(EXPORT_DIR, { recursive: true });
       if (r.filename) await fs.unlink(path.join(EXPORT_DIR, r.filename)).catch(() => {});
       const filename = `export-${id}-${crypto.randomBytes(6).toString("hex")}.enc`;
       await fs.writeFile(path.join(EXPORT_DIR, filename), seal(own.dek, pdf, `export:${filename}`));
-      this.db.update(exportTable).set({ status: "ready", filename, sizeBytes: pdf.byteLength, error: null }).where(eq(exportTable.id, id)).run();
+      const stillWanted = this.db.update(exportTable).set({ status: "ready", filename, sizeBytes: pdf.byteLength, error: null }).where(eq(exportTable.id, id)).run().changes > 0;
+      // Cancelled (deleted) while it was being built: don't leave the file behind.
+      if (!stillWanted) await fs.unlink(path.join(EXPORT_DIR, filename)).catch(() => {});
     } catch (err) {
       this.db.update(exportTable)
         .set({ status: "failed", error: err instanceof Error ? err.message : String(err) })
@@ -103,8 +110,14 @@ export class ExportsService {
 
   // ---- PDF (board row 05 "Export report — PDF layout A4") ---------------------------
 
-  async renderPdf(s: Session, years: number[], includeReceipts: boolean): Promise<Buffer> {
+  /**
+   * `sourceIds` limits the report to those sources' records, their net and
+   * their allocated share of the tax — which is always computed on all income
+   * and stated as such (spec §9).
+   */
+  async renderPdf(s: Session, years: number[], includeReceipts: boolean, sourceIds: number[] | null = null): Promise<Buffer> {
     const user = this.db.select().from(users).where(eq(users.id, s.userId)).get()!;
+    const inScope = (id: number) => sourceIds == null || sourceIds.includes(id);
     const money = (k: number) => formatMoney(k, user.currency);
     const doc = new PDFDocument({ size: "A4", margins: { top: 40, bottom: 56, left: 40, right: 40 }, bufferPages: true, info: { Title: `SimpleTax report ${years.join(", ")}`, Producer: "SimpleTax" } });
     doc.registerFont("body", path.join(FONTS, "NotoSans-Regular.ttf"));
@@ -178,25 +191,41 @@ export class ExportsService {
 
     years.forEach((year, yi) => {
       if (yi > 0) doc.addPage();
-      const sum = this.records.computeSummary(s, year);
-      const t = sum.tax;
+      const full = this.records.computeSummary(s, year);
+      const t = full.tax;
+      const sources = full.sources.filter((x) => inScope(x.id));
+      const sum = {
+        ...full,
+        incomes: full.incomes.filter((x) => inScope(x.sourceId)),
+        expenses: full.expenses.filter((x) => inScope(x.sourceId)),
+        salary: full.salary.filter((x) => inScope(x.sourceId)),
+      };
+      const partial = sourceIds != null;
+      const allocated = sources.reduce((n, x) => n + x.taxShare, 0);
 
       // header
       label(`Tax year records · ${year}`, L, doc.y);
       doc.font("bold").fontSize(15).fillColor(INK).text(`${user.name}${user.businessName ? ` · ${user.businessName}` : ""}`, L, doc.y + 12, { width: W * 0.6 });
       doc.font("body").fontSize(8.5).fillColor(MUTED)
         .text(`Generated ${stamp}`, L + W * 0.55, 40, { width: W * 0.45, align: "right" })
-        .text(`Scope: ${includeReceipts ? "Full report" : "Report without receipts"}`, { width: W * 0.45, align: "right" });
+        .text(`Scope: ${partial ? sources.map((x) => x.name).join(", ") || "No sources" : includeReceipts ? "Full report" : "Report without receipts"}`, { width: W * 0.45, align: "right" });
       doc.y = Math.max(doc.y, 82);
       doc.rect(L, doc.y, W, 2).fill(INK);
       doc.y += 14;
 
       // summary
-      const metrics: [string, number, string][] = [
-        ["Total income", t.totalIncome, INK],
-        ["Estimated tax", t.taxDue, INK],
-        ["Net kept", t.totalIncome - t.taxDue, ACTION],
-      ];
+      const selectedNet = sources.reduce((n, x) => n + x.net, 0);
+      const metrics: [string, number, string][] = partial
+        ? [
+            ["Income · these sources", sources.reduce((n, x) => n + x.gross, 0), INK],
+            ["Allocated tax", allocated, INK],
+            ["Net after allocated tax", selectedNet - allocated, ACTION],
+          ]
+        : [
+            ["Total income", t.totalIncome, INK],
+            ["Estimated tax", t.taxDue, INK],
+            ["Net kept", t.totalIncome - t.taxDue, ACTION],
+          ];
       const mw = W / 3;
       const my = doc.y;
       metrics.forEach(([name, value, color], i) => {
@@ -213,8 +242,19 @@ export class ExportsService {
         doc.font("body").fontSize(8.5).fillColor(MUTED).text("Estimate only — tax bands are unverified. Verify against official guidance before filing. Not tax advice.", L, doc.y, { width: W });
         doc.y += 10;
       }
+      if (partial && !t.configMissing) {
+        doc.font("body").fontSize(8.5).fillColor(MUTED).text(`Allocated share of ${money(t.taxDue)} total estimated tax, computed on all income for ${year}.`, L, doc.y, { width: W });
+        doc.y += 10;
+      }
 
-      table("Side income", cols(["Date", 52], ["Client / project", 0], ["Gross", 92, "right"], ["Costs", 86, "right"], ["Net", 92, "right"]),
+      table("Income sources", cols(["Type", 62], ["Source", 0], ["Gross", 84, "right"], ["Costs", 78, "right"], ["Net", 84, "right"], ["Share of tax", 84, "right"]),
+        sources.map((x) => [
+          x.type === "salaried" ? "Salaried" : "Freelance",
+          `${x.name}${x.type === "salaried" && x.costs > 0 ? " · costs not deductible" : ""}`,
+          money(x.gross), money(x.costs), money(x.net), t.configMissing ? "—" : money(x.taxShare),
+        ]), 4);
+
+      table("Payouts", cols(["Date", 52], ["Client / project", 0], ["Gross", 92, "right"], ["Costs", 86, "right"], ["Net", 92, "right"]),
         sum.incomes.map((i) => [short(i.date), `${i.client}${i.description ? ` · ${i.description}` : ""}`, money(i.grossAmount), money(i.linkedTotal), money(i.net)]), 4);
 
       const payouts = new Map(this.records.incomeList(s).map((i) => [i.id, i]));
@@ -264,7 +304,7 @@ export class ExportsService {
 
     // receipt appendix
     if (includeReceipts) {
-      const groups = years.flatMap((y) => this.records.receiptGroups(s, y).map((g) => ({ ...g, year: y })));
+      const groups = years.flatMap((y) => this.records.receiptGroups(s, y, sourceIds).map((g) => ({ ...g, year: y })));
       if (groups.length) {
         doc.addPage();
         label("Receipt appendix", L, doc.y);

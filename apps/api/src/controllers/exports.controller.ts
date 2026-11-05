@@ -16,8 +16,8 @@ export class ExportsController {
   }
 
   @Post(routes.createExport.path)
-  create(@CurrentSession() s: Session, @Body(new ZodPipe(routes.createExport.body)) b: { years: number[]; includeReceipts: boolean }) {
-    return this.exportsService.create(s, b.years, b.includeReceipts);
+  create(@CurrentSession() s: Session, @Body(new ZodPipe(routes.createExport.body)) b: { years: number[]; includeReceipts: boolean; sourceIds: number[] | null }) {
+    return this.exportsService.create(s, b.years, b.includeReceipts, b.sourceIds);
   }
 
   @Post(routes.retryExport.path)

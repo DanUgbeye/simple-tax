@@ -1,36 +1,41 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "@tanstack/react-router";
-import type { Employment } from "@simple-tax/core";
+import type { Employment, IncomeSource } from "@simple-tax/core";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AppIcon } from "./app-icon";
-import { DialogActions, FormDialog, FormField, SelectField, useCurrencySymbol } from "./kit";
+import { DialogActions, FormDialog, FormField, useCurrencySymbol } from "./kit";
 import { EMPLOYMENT_TYPE_LABEL } from "@/lib/records";
 import { PendingFiles } from "./receipts";
 import { errorMessage, formFields } from "@/lib/format";
 
 const AMOUNTS = ["grossPayNaira", "payeDeductedNaira", "pensionNaira", "nhfNaira", "nhisNaira"];
 
-/** Add payslip / Edit payslip (board row 07), with the duplicate check. */
+/** Add payslip / Edit payslip (board row 07), with the duplicate check. Employer comes from the source. */
 export function PayslipDialog({
   open,
   onOpenChange,
   taxYear,
+  source,
   payslip,
   existing,
   onDelete,
   onManageReceipts,
+  focusField,
   onViewExisting,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   taxYear: number;
+  source: IncomeSource;
   payslip?: Employment;
   existing: Employment[];
   onDelete?: () => void;
   onManageReceipts?: () => void;
+  /** Open with this field focused (Flow 12: resolve a missing amount). */
+  focusField?: string;
   onViewExisting?: (row: Employment) => void;
 }) {
   const router = useRouter();
@@ -40,22 +45,21 @@ export function PayslipDialog({
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [duplicate, setDuplicate] = useState<Employment | null>(null);
-  const [employmentType, setEmploymentType] = useState<string>("full-time");
+  const employer = source.employer ?? source.name;
   useEffect(() => {
     if (open) {
       setFiles([]);
       setDuplicate(null);
-      setEmploymentType(payslip?.employmentType ?? "full-time");
     }
   }, [open, payslip]);
 
   async function save(force = false) {
     const form = formRef.current;
     if (!form || !form.reportValidity()) return;
-    const fields: Record<string, string> = { ...formFields(form, AMOUNTS), employmentType, taxYear: String(payslip?.taxYear ?? taxYear) };
+    const fields: Record<string, string> = { ...formFields(form, AMOUNTS), sourceId: String(source.id), taxYear: String(payslip?.taxYear ?? taxYear) };
     if (!payslip && !force) {
       const key = (s: string) => s.trim().toLowerCase();
-      const dup = existing.find((r) => key(r.employer) === key(fields.employer ?? "") && key(r.periodLabel) === key(fields.periodLabel ?? ""));
+      const dup = existing.find((r) => r.sourceId === source.id && key(r.periodLabel) === key(fields.periodLabel ?? ""));
       if (dup) {
         setDuplicate(dup);
         return;
@@ -68,7 +72,7 @@ export function PayslipDialog({
       await router.invalidate();
       setDuplicate(null);
       onOpenChange(false);
-      toast.success(payslip ? "Payslip updated" : "Payslip saved", { description: `${fields.periodLabel} · ${fields.employer}` });
+      toast.success(payslip ? "Payslip updated" : "Payslip saved", { description: `${fields.periodLabel} · ${employer}` });
     } catch (err) {
       toast.error("Couldn’t save payslip", { description: errorMessage(err) });
     } finally {
@@ -81,8 +85,9 @@ export function PayslipDialog({
       <FormDialog
         open={open}
         onOpenChange={onOpenChange}
+      autoFocusName={focusField}
         title={payslip ? "Edit payslip" : "Add payslip"}
-        subtitle={payslip ? `${payslip.periodLabel} · ${payslip.employer}` : undefined}
+        subtitle={`${payslip ? `${payslip.periodLabel} · ` : ""}${employer} · ${EMPLOYMENT_TYPE_LABEL[source.employmentType ?? "full-time"]}`}
         footer={
           <DialogActions
             form={formId}
@@ -105,16 +110,6 @@ export function PayslipDialog({
           <FormField label="Period" required hint="A month like “Apr 2026”, or “Full year” for annual figures.">
             <Input name="periodLabel" required placeholder={`Apr ${taxYear}`} defaultValue={payslip?.periodLabel} />
           </FormField>
-          <FormField label="Employer" required>
-            <Input name="employer" required placeholder="Kora Labs" defaultValue={payslip?.employer} />
-          </FormField>
-          <SelectField
-            label="Employment type"
-            required
-            value={employmentType}
-            onValueChange={setEmploymentType}
-            options={Object.entries(EMPLOYMENT_TYPE_LABEL).map(([value, label]) => ({ value, label }))}
-          />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label={`Gross pay (${symbol})`} required>
               <Input name="grossPayNaira" required inputMode="decimal" placeholder="650,000.00" defaultValue={payslip ? payslip.grossPay / 100 : undefined} />

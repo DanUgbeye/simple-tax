@@ -3,7 +3,7 @@ import { users, taxReviews as taxReviewTable } from "@simple-tax/db";
 import { eq } from "drizzle-orm";
 import zlib from "node:zlib";
 import { PASSCODE_WRAP, RECOVERY_WRAP, normaliseRecoveryCode, open, seal, unwrapDek } from "./crypto";
-import { RecordsService, type EmploymentData, type ExpenseData, type IncomeData, type ReliefData } from "./records.service";
+import { RecordsService, type EmploymentData, type ExpenseData, type IncomeData, type ReliefData, type SourceDto } from "./records.service";
 import type { Session } from "./sessions";
 
 /**
@@ -19,7 +19,8 @@ import type { Session } from "./sessions";
  */
 
 const FORMAT = "simple-tax-backup";
-const VERSION = 1;
+/** 2 adds income sources; version 1 backups are still restored (sources made as at upgrade). */
+const VERSION = 2;
 
 type Envelope = {
   format: string;
@@ -34,9 +35,11 @@ type Envelope = {
 type BackupData = {
   createdAt: string;
   profile: { name: string; businessName: string | null; currency: string; autoLockMinutes: number };
-  income: ({ id: number; date: string } & IncomeData)[];
-  expenses: ({ id: number; date: string; incomeId: number | null } & ExpenseData)[];
-  employment: ({ id: number; taxYear: number } & EmploymentData)[];
+  /** Missing in version 1. */
+  sources?: SourceDto[];
+  income: ({ id: number; date: string; sourceId?: number } & IncomeData)[];
+  expenses: ({ id: number; date: string; sourceId?: number; incomeId: number | null } & ExpenseData)[];
+  employment: ({ id: number; taxYear: number; sourceId?: number } & EmploymentData)[];
   reliefs: ({ id: number; taxYear: number; expenseId: number | null } & ReliefData)[];
   receipts: { originalName: string; pageNumber: number; incomeId: number | null; expenseId: number | null; employmentId: number | null; jpeg: string }[];
   taxReviews: { taxYear: number; reviewedAt: string }[];
@@ -75,6 +78,7 @@ export class BackupService {
     const data: BackupData = {
       createdAt: new Date().toISOString(),
       profile: { name: user.name, businessName: user.businessName, currency: user.currency, autoLockMinutes: user.autoLockMinutes },
+      sources: r.sourceList(s),
       income: r.incomeList(s),
       expenses: r.expenseList(s),
       employment: r.employmentList(s),
@@ -107,7 +111,7 @@ export class BackupService {
       throw new BadRequestException("That file isn’t a SimpleTax backup.");
     }
     if (envelope.format !== FORMAT || typeof envelope.data !== "string") throw new BadRequestException("That file isn’t a SimpleTax backup.");
-    if (envelope.version !== VERSION) throw new BadRequestException("This backup was made by a newer version of SimpleTax.");
+    if (envelope.version == null || envelope.version > VERSION) throw new BadRequestException("This backup was made by a newer version of SimpleTax.");
     let key = s.dek;
     if (envelope.profileId !== s.userId) {
       const k = envelope.keys;
@@ -171,13 +175,26 @@ export class BackupService {
     const r = this.records;
     await r.eraseRecords(s);
 
+    const sourceIds = new Map<number, number>();
     const incomeIds = new Map<number, number>();
+    const incomeSource = new Map<number, number>();
     const expenseIds = new Map<number, number>();
     const jobIds = new Map<number, number>();
     r.db.transaction(() => {
-      for (const x of d.income) incomeIds.set(x.id, r.saveIncome(s, x).id);
-      for (const x of d.expenses) expenseIds.set(x.id, r.saveExpense(s, { ...x, incomeId: x.incomeId != null ? (incomeIds.get(x.incomeId) ?? null) : null }).id);
-      for (const x of d.employment) jobIds.set(x.id, r.saveEmployment(s, x).id);
+      for (const x of d.sources ?? []) sourceIds.set(x.id, r.saveSource(s, x).id);
+      const pick = r.sourcePicker(s);
+      const mapped = (id: number | undefined) => (id != null ? sourceIds.get(id) : undefined);
+      for (const x of d.income) {
+        const sourceId = mapped(x.sourceId) ?? pick.side();
+        incomeIds.set(x.id, r.saveIncome(s, { ...x, sourceId }).id);
+        incomeSource.set(x.id, sourceId);
+      }
+      for (const x of d.expenses) {
+        const incomeId = x.incomeId != null ? (incomeIds.get(x.incomeId) ?? null) : null;
+        const sourceId = mapped(x.sourceId) ?? (x.incomeId != null ? incomeSource.get(x.incomeId) : undefined) ?? pick.side();
+        expenseIds.set(x.id, r.saveExpense(s, { ...x, sourceId, incomeId }).id);
+      }
+      for (const x of d.employment) jobIds.set(x.id, r.saveEmployment(s, { ...x, sourceId: mapped(x.sourceId) ?? pick.salaried(x.employer, x.employmentType ?? "full-time") }).id);
       for (const x of d.reliefs) r.saveRelief(s, { ...x, expenseId: x.expenseId != null ? (expenseIds.get(x.expenseId) ?? null) : null });
       for (const t of d.taxReviews) r.db.insert(taxReviewTable).values({ userId: s.userId, ...t }).run();
       r.db.update(users).set({ currency: d.profile.currency, autoLockMinutes: d.profile.autoLockMinutes }).where(eq(users.id, s.userId)).run();

@@ -14,6 +14,8 @@ import {
   ExportSchema,
   ProfileSchema,
   SessionProfileSchema,
+  IncomeSourceSchema,
+  SourceTypes,
 } from "@simple-tax/core";
 
 /**
@@ -47,6 +49,20 @@ function reliefBody() {
   });
 }
 const idParam = z.object({ id: z.coerce.number().int().positive() });
+const sourceId = z.coerce.number().int().positive();
+const optionalText = (max: number) => z.string().trim().max(max).nullable().optional().transform((v) => v || null);
+
+function sourceBody() {
+  return z.object({
+    type: z.enum(SourceTypes),
+    name: z.string().trim().min(1).max(80),
+    employer: optionalText(80),
+    businessName: optionalText(80),
+    employmentType: z.enum(EmploymentTypes).nullable().optional().transform((v) => v ?? null),
+    notes: optionalText(500),
+  });
+}
+const payoutOption = IncomeSchema.pick({ id: true, date: true, client: true, grossAmount: true, taxYear: true, sourceId: true });
 
 export type RouteDef = {
   method: "GET" | "POST" | "PUT" | "DELETE";
@@ -74,6 +90,34 @@ export const routes = {
     path: "/years/:year/summary",
     params: yearParam,
     response: YearSummarySchema,
+  },
+
+  // ---- income sources --------------------------------------------------------
+  listSources: {
+    method: "GET",
+    path: "/sources",
+    response: z.array(IncomeSourceSchema),
+  },
+  createSource: {
+    method: "POST",
+    path: "/sources",
+    body: sourceBody(),
+    response: IncomeSourceSchema,
+  },
+  updateSource: {
+    method: "PUT",
+    path: "/sources/:id",
+    params: idParam,
+    /** The type can't change once records point at the source. */
+    body: sourceBody().omit({ type: true }).extend({ archived: z.boolean().optional() }),
+    response: IncomeSourceSchema,
+  },
+  /** Only an empty source can be deleted; archive one that has records. */
+  deleteSource: {
+    method: "DELETE",
+    path: "/sources/:id",
+    params: idParam,
+    response: ok,
   },
 
   // ---- income -------------------------------------------------------------
@@ -115,7 +159,7 @@ export const routes = {
   allIncomes: {
     method: "GET",
     path: "/income",
-    response: z.array(IncomeSchema.pick({ id: true, date: true, client: true, grossAmount: true, taxYear: true })),
+    response: z.array(payoutOption),
   },
 
   // ---- expenses -----------------------------------------------------------
@@ -252,7 +296,7 @@ export const routes = {
     path: "/years/:year/link-options",
     params: yearParam,
     query: z.object({ keepLinkedId: z.coerce.number().int().positive().optional() }),
-    response: z.array(IncomeSchema.pick({ id: true, date: true, client: true, grossAmount: true, taxYear: true })),
+    response: z.array(payoutOption),
   },
 
   // ---- profiles & sessions (public: the lock screen runs before unlock) ---------
@@ -379,7 +423,12 @@ export const routes = {
   createExport: {
     method: "POST",
     path: "/exports",
-    body: z.object({ years: z.array(z.int()).min(1).max(20), includeReceipts: z.boolean() }),
+    body: z.object({
+      years: z.array(z.int()).min(1).max(20),
+      includeReceipts: z.boolean(),
+      /** Omitted or null: every source. */
+      sourceIds: z.array(z.int().positive()).min(1).nullable().optional().transform((v) => v ?? null),
+    }),
     response: ExportSchema,
   },
   retryExport: {
@@ -406,6 +455,7 @@ export const routes = {
 
 function incomeFields() {
   return z.object({
+    sourceId,
     date: z.iso.date(),
     client: z.string().min(1),
     description: z.string().optional().transform((v) => v?.trim() || null),
@@ -416,6 +466,7 @@ function incomeFields() {
 
 function expenseFields() {
   return z.object({
+    sourceId,
     date: z.iso.date(),
     description: z.string().trim().min(1),
     vendor: z.string().optional().transform((v) => v?.trim() || null),
@@ -427,10 +478,9 @@ function expenseFields() {
 
 function salaryFields() {
   return z.object({
+    sourceId,
     taxYear: z.coerce.number().int(),
-    employer: z.string().min(1),
     periodLabel: z.string().min(1),
-    employmentType: z.enum(EmploymentTypes).default("full-time"),
     grossPayNaira: z.coerce.number().min(0),
     payeDeductedNaira: z.coerce.number().min(0).default(0),
     pensionNaira: z.coerce.number().min(0).default(0),

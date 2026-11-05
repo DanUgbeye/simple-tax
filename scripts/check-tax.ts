@@ -1,4 +1,4 @@
-import { computeTax, formatNaira, toKobo } from "../packages/core/src/index";
+import { allocate, computeTax, formatNaira, toKobo } from "../packages/core/src/index";
 
 // Scenario: salaried at NGN 9,000,000/yr with PAYE deducted, plus the
 // 150k payout where 75k went to a subcontractor.
@@ -50,3 +50,13 @@ console.log("loss-clamp check      ", loss.sideIncomeProfit === 0 ? "PASS" : "FA
 // Sanity: a year without a bracket file refuses to produce a number
 const missing = computeTax({ taxYear: 2099, employmentGross: toKobo(1_000), payeAlreadyPaid: 0, pension: 0, nhf: 0, nhis: 0, lifeAssurance: 0, sideIncomeGross: 0, linkedExpenses: 0, overheadExpenses: 0, whtAlreadyPaid: 0, annualRent: 0 });
 console.log("missing-config check  ", missing.configMissing ? "PASS" : "FAIL");
+
+// Sanity: one source's loss doesn't offset another's profit (spec §9 rule 2)
+const base = { taxYear: 2026, employmentGross: 0, payeAlreadyPaid: 0, pension: 0, nhf: 0, nhis: 0, lifeAssurance: 0, sideIncomeGross: 0, linkedExpenses: 0, overheadExpenses: 0, whtAlreadyPaid: 0, annualRent: 0 };
+const split = computeTax({ ...base, freelance: [{ gross: toKobo(500_000), deductibleExpenses: toKobo(100_000) }, { gross: toKobo(50_000), deductibleExpenses: toKobo(200_000) }] });
+console.log("per-source loss check ", split.sideIncomeProfit === toKobo(400_000) && split.totalDeductibleExpenses === toKobo(300_000) ? "PASS" : `FAIL ${split.sideIncomeProfit}`);
+
+// Sanity: allocated shares add back up to the total, in proportion
+const parts = allocate(100, [1, 1, 1]);
+const parts2 = allocate(toKobo(1_141_800), [toKobo(7_855_000), toKobo(600_000), toKobo(325_000)]);
+console.log("allocation check      ", parts.reduce((a, b) => a + b, 0) === 100 && parts2.reduce((a, b) => a + b, 0) === toKobo(1_141_800) && allocate(5, [0, 0])[0] === 0 ? "PASS" : `FAIL ${parts} ${parts2}`);

@@ -16,9 +16,8 @@ import { ProfileProvider, useProfile } from "@/lib/profile-context";
  */
 const NAV = [
   { to: "/", label: "Overview", icon: "layout-dashboard" },
-  { to: "/income", label: "Side income", icon: "banknote" },
+  { to: "/income", label: "Income", icon: "banknote" },
   { to: "/expenses", label: "Expenses", icon: "receipt" },
-  { to: "/salary", label: "Salary", icon: "briefcase" },
   { to: "/reliefs", label: "Reliefs", icon: "shield-check" },
   { to: "/exports", label: "Exports", icon: "download" },
   { to: "/settings", label: "Settings", icon: "settings" },
@@ -27,7 +26,10 @@ const NAV = [
 function useIsActive(to: string): boolean {
   const matches = useMatches();
   const pathname = matches.at(-1)?.pathname ?? "/";
-  return to === "/" ? pathname === "/" : pathname.startsWith(to);
+  if (to === "/") return pathname === "/";
+  // Sources, payouts and payslips all live under Income.
+  if (to === "/income") return ["/income", "/sources", "/salary"].some((p) => pathname.startsWith(p));
+  return pathname.startsWith(to);
 }
 
 function initials(name?: string) {

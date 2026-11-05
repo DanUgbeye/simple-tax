@@ -6,10 +6,10 @@ import { RecordsService } from "../records.service";
 import { CurrentSession, type Session } from "../sessions";
 import { filesOf, upload, validDate } from "./uploads";
 
-type IncomeFields = { date: string; client: string; description: string | null; grossAmountNaira: number; whtDeductedNaira: number };
+type IncomeFields = { sourceId: number; date: string; client: string; description: string | null; grossAmountNaira: number; whtDeductedNaira: number };
 
 const data = (b: IncomeFields) => ({
-  date: validDate(b.date), client: b.client, description: b.description, grossAmount: toKobo(b.grossAmountNaira), whtDeducted: toKobo(b.whtDeductedNaira),
+  sourceId: b.sourceId, date: validDate(b.date), client: b.client, description: b.description, grossAmount: toKobo(b.grossAmountNaira), whtDeducted: toKobo(b.whtDeductedNaira),
 });
 
 @Controller()

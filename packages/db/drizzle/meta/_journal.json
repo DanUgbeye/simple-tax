@@ -15,6 +15,13 @@
       "when": 1793808433422,
       "tag": "0001_profiles_encrypted_records",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1793898291527,
+      "tag": "0002_income_sources",
+      "breakpoints": true
     }
   ]
 }

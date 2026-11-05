@@ -21,18 +21,19 @@ export const Route = createFileRoute("/_app/expenses/$id")({
   },
   loader: async ({ params }) => {
     const id = Number(params.id);
-    const [row, payouts, attachments] = await Promise.all([
+    const [row, payouts, sources, attachments] = await Promise.all([
       api.call("getExpense", { params: { id } }),
       api.call("allIncomes"),
+      api.call("listSources"),
       api.call("listAttachments", { query: { expenseId: id } }),
     ]);
-    return { row, payouts, attachments };
+    return { row, payouts, attachments, sources };
   },
   component: ExpenseDetails,
 });
 
 function ExpenseDetails() {
-  const { row, payouts, attachments } = Route.useLoaderData();
+  const { row, payouts, attachments, sources } = Route.useLoaderData();
   const { year } = Route.useSearch();
   const money = useMoney();
   const currency = useCurrency();
@@ -121,6 +122,10 @@ function ExpenseDetails() {
           <DetailCard title="Record information">
             <InfoList
               items={[
+                ["Income source", (() => {
+                  const src = sources.find((x) => x.id === row.sourceId);
+                  return src ? `${src.name}${src.type === "salaried" ? " · not deductible" : ""}` : "—";
+                })()],
                 ["Paid to", row.vendor ?? "—"],
                 ["Category", CATEGORY_LABEL[row.category] ?? row.category],
                 ["Expense date", longDate(row.date)],
@@ -169,6 +174,7 @@ function ExpenseDetails() {
         onOpenChange={(o) => !o && setModal(null)}
         taxYear={row.taxYear}
         payouts={payouts}
+        sources={sources}
         expense={row}
         onDelete={() => setModal("delete")}
         onManageReceipts={() => setModal("receipts")}

@@ -53,6 +53,17 @@ export function BackLink({ to, label, year }: { to: "/income" | "/expenses" | "/
   );
 }
 
+/** Back to the income source a payout or payslip belongs to. */
+export function SourceBackLink({ sourceId, label, year }: { sourceId: number; label: string; year: number }) {
+  return (
+    <Link to="/sources/$id" params={{ id: String(sourceId) }} search={{ year }} className="flex h-8 items-center gap-2 text-control text-muted-foreground hover:text-ink md:h-10">
+      <AppIcon name="arrow-left" />
+      <span className="flex-1">{label}</span>
+      <span className="rounded-md bg-wash px-3 py-1 text-caption font-medium">{year}</span>
+    </Link>
+  );
+}
+
 /** Hero figure inside the first detail card. */
 export function DetailFigure({ label, value, note }: { label: string; value: string; note: string }) {
   return (

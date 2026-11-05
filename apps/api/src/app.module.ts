@@ -14,11 +14,13 @@ import { AttachmentsController } from "./controllers/attachments.controller";
 import { ProfilesController } from "./controllers/profiles.controller";
 import { BackupController } from "./controllers/backup.controller";
 import { ExportsController } from "./controllers/exports.controller";
+import { SourcesController } from "./controllers/sources.controller";
 
 @Module({
   controllers: [
     ProfilesController,
     YearsController,
+    SourcesController,
     SummaryController,
     IncomeController,
     ExpensesController,

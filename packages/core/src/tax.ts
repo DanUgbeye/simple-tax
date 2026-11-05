@@ -28,6 +28,12 @@ export type TaxInputs = {
   sideIncomeGross: number;
   linkedExpenses: number;   // costs tied to a specific job
   overheadExpenses: number; // general business costs
+  /**
+   * Per freelance source. When given, it replaces the three pooled figures
+   * above: each source's profit is floored at zero on its own, so one
+   * hustle's loss can't offset salary or another hustle.
+   */
+  freelance?: { gross: number; deductibleExpenses: number }[];
   whtAlreadyPaid: number;
   /** Reliefs */
   annualRent: number;
@@ -101,6 +107,11 @@ function applyBands(taxable: number, bands: Band[]): BandCharge[] {
 }
 
 function totals(input: TaxInputs) {
+  if (input.freelance) {
+    const totalDeductibleExpenses = input.freelance.reduce((n, f) => n + f.deductibleExpenses, 0);
+    const sideIncomeProfit = input.freelance.reduce((n, f) => n + Math.max(0, f.gross - f.deductibleExpenses), 0);
+    return { totalDeductibleExpenses, sideIncomeProfit, totalIncome: input.employmentGross + sideIncomeProfit };
+  }
   const totalDeductibleExpenses = input.linkedExpenses + input.overheadExpenses;
   const sideIncomeProfit = Math.max(0, input.sideIncomeGross - totalDeductibleExpenses);
   const totalIncome = input.employmentGross + sideIncomeProfit;
@@ -188,4 +199,23 @@ function withoutConfig(input: TaxInputs): TaxResult {
     balance: 0,
     effectiveRate: 0,
   };
+}
+
+/**
+ * Splits `total` across `weights` in proportion, in whole kobo, so the parts
+ * add up to exactly `total` (largest remainder). All-zero weights get nothing.
+ */
+export function allocate(total: number, weights: number[]): number[] {
+  const sum = weights.reduce((n, w) => n + w, 0);
+  if (sum <= 0 || total <= 0) return weights.map(() => 0);
+  const exact = weights.map((w) => (total * w) / sum);
+  const parts = exact.map(Math.floor);
+  let left = total - parts.reduce((n, p) => n + p, 0);
+  const order = exact.map((x, i) => [x - Math.floor(x), i] as const).sort((a, b) => b[0] - a[0]);
+  for (const [, i] of order) {
+    if (left <= 0) break;
+    parts[i]! += 1;
+    left -= 1;
+  }
+  return parts;
 }

@@ -1,4 +1,4 @@
-# SimpleTax — Remaining work (updated 2026-11-04)
+# SimpleTax — Remaining work (updated 2026-11-05, evening)
 
 Branch `feat/design-alignment`. Everything in the original list is built except the items below.
 Rules and as-built notes live in `docs/flows-and-ui.md` (v0.3, decisions D13–D17, §3 "As built").
@@ -21,44 +21,39 @@ Rules and as-built notes live in `docs/flows-and-ui.md` (v0.3, decisions D13–D
   `scripts/check-api.mts` runs 45 end-to-end API checks (49 when seeded with a copy of a
   pre-profiles database).
 
+## Done 2026-11-05
+
+- **Income sources (spec §9) built:** migration `0002_income_sources`, sources API
+  (`/sources` CRUD, archive, delete-when-empty), `sourceId` required on payslips, payouts and
+  expenses, per-source tax (losses floored per source, salaried costs tracked not deducted, tax split
+  by contribution), backups v2, exports by source (`sourceIds`) with the full-year-total statement.
+  Screens: Income (sources list), source page (`/sources/$id`) with payouts or payslips and expenses,
+  Add/Edit source dialog, expense dialog Income source picker, Overview "By income source", export
+  dialog Income sources field, nav "Income" replaces Side income + Salary (`/salary` redirects).
+- **Flow 12 · Resolve missing amount:** "Add amount" chip → edit dialog with the amount focused.
+- **Validation summary + scroll to first error** in every form dialog.
+- **Export cancel:** "Cancel" on a generating export; a cancelled export leaves no file behind.
+- **Deducted-in year:** stays derived from the payment date; the board's three selects are now a
+  read-only "2026 · the year it was paid" line.
+- **Board:** Filter records shows the Side income page behind it (1280 / 834 / 390); the expense
+  dialog's Expenses backdrop has the header layout of the other pages and correct rows (Contracted
+  dev hours ₦155,000 · Lumen Foods, Textbooks ₦75,000 · Weekend tutoring); "Settings › …" subtitles
+  use "·" (12). The board is committed; the two backups were deleted.
+- **Checks:** `pnpm typecheck && pnpm lint && pnpm build && pnpm check:tax` pass (6 tax checks);
+  `scripts/check-api.mts` runs 62 checks (66 seeded with the pre-profiles backup).
+  `scripts/seed-demo.mts` seeds a throwaway API with the board's example profile.
+
 ## Still open
 
-### Board (`simple-tax-ui.pen`) — needs Lemon closed
-
-The board is ~19MB; edits through Lemon hang it, and Lemon saves over the file while it's open, so
-these must be done with a script on the JSON **after quitting Lemon** (back up first).
-
-- [ ] Move the **Filter records** dialog from the 03 Overview row to the 04 Side income row.
-- [ ] Add a reusable **Select · Default 40 / Touch 44** component and swap the 18 plain-frame
-      selects back to instances.
-- [ ] Note the build decisions on the board's SPEC row: Inter titles, anchored action menus (D17),
-      expense "Paid to" field, payslip pension/NHF/NHIS row, export "Edit scope" flow.
-- [ ] Decide whether to commit `simple-tax-ui.pen`; delete `simple-tax-ui.backup-2026-11-03.pen`
-      once you've signed off the board.
-
-### Income sources (spec: `docs/flows-and-ui.md` §9)
-
-- [x] Board row **10 · Income sources** (top-level frame beside the board, 2026-11-04): Income list at
-      1280 / 834 / 390, freelance source page (desktop + mobile), salaried source page (desktop, with a
-      "Not deductible" expense), Add income source dialog, expense dialog with an Income source picker,
-      export dialog with an Income sources field and the full-year-total note, Overview "By income source".
-- [ ] Review row 10 in Lemon (it was finished by script while Lemon was closed, so it hasn't been
-      rendered since the last Lemon save).
-- [ ] Build it: data model, migration, API, screens (spec §9).
-
-### Product gaps
-
-- [ ] **Flow 12 · Resolve missing amount** (chip on a record with no amount → edit with the field
-      focused) — not built.
-- [ ] **Validation summary + scroll to first error** on long forms. Today: native required/format
-      checks plus an error toast from the API.
-- [ ] **Export cancel** ("Cancel export" while generating) — the board shows it; generation is
-      a few hundred ms locally so it isn't wired.
-- [ ] **Deducted-in year override** on expenses: the board shows a select; the app derives it from
-      the payment date (that is the tax rule). Decide if an override is ever valid.
+- [ ] **Board rows 04 Side income and 07 Salary** still show the pre-sources screens; row 10 is the
+      current design for both. Retire or relabel them.
+- [ ] **Loss carry-forward** for a freelance source (spec §9 rule 2) — confirm the rule with a tax
+      adviser before building.
 
 ### Upgrade note for your own data
 
 `data/` still holds the pre-profile database. On first start the API migrates it (old tables
-become `legacy_*`), and **the first profile you create inherits those records**. Backups taken
-before the upgrade are in `data/backups/`.
+become `legacy_*`, then migration 0002 adds income sources), and **the first profile you create
+inherits those records**: payslips are grouped into one salaried source per employer, payouts and
+their expenses into a freelance "Side income" you can rename. Backups taken before the upgrade are
+in `data/backups/`.

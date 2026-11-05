@@ -48,6 +48,14 @@ async function call(method: string, p: string, body?: unknown, session?: string)
   return { status: res.status, json, headers: res.headers };
 }
 
+const form = (fields: Record<string, string | number>) => {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(fields)) f.set(k, String(v));
+  return f;
+};
+const sqlite = (sql: string) =>
+  execSync(`node -e "const D=require('${path.join(root, "apps/api/node_modules/better-sqlite3")}');const d=new D('${path.join(dataDir, "simple-tax.db")}');console.log(JSON.stringify(d.prepare(process.argv[1]).${sql.trim().toLowerCase().startsWith("select") ? "all" : "run"}()))" "${sql}"`).toString().trim();
+
 try {
   for (let i = 0; i < 60; i++) {
     try { await fetch(`${B}/profiles`); break; } catch { await new Promise((r) => setTimeout(r, 250)); }
@@ -72,14 +80,21 @@ try {
     check("plaintext receipt files removed", plain.length === 0, plain.join(","));
   }
 
+  // income sources
+  const studio = (await call("POST", "/sources", { type: "freelance", name: "A.O. Studio", businessName: "A.O. Studio Ltd" }, s1)).json;
+  const job = (await call("POST", "/sources", { type: "salaried", name: "Kora Labs", employer: "Kora Labs Ltd", employmentType: "full-time" }, s1)).json;
+  check("create freelance and salaried sources", studio.id > 0 && job.id > 0 && job.employer === "Kora Labs Ltd" && studio.employer === null, JSON.stringify([studio, job]));
+  check("payout needs a source", (await call("POST", "/income", form({ date: "2026-03-01", client: "X", grossAmountNaira: 1 }), s1)).status === 400);
+  check("payout can't go in a salaried source", (await call("POST", "/income", form({ sourceId: job.id, date: "2026-03-01", client: "X", grossAmountNaira: 1 }), s1)).status === 400);
+
   // records are encrypted at rest
-  const inc = await call("POST", "/income", (() => { const f = new FormData(); f.set("date", "2026-03-14"); f.set("client", "Zenith SecretCo"); f.set("grossAmountNaira", "180000"); f.set("whtDeductedNaira", "0"); return f; })(), s1);
+  const inc = await call("POST", "/income", (() => { const f = new FormData(); f.set("sourceId", String(studio.id)); f.set("date", "2026-03-14"); f.set("client", "Zenith SecretCo"); f.set("grossAmountNaira", "180000"); f.set("whtDeductedNaira", "0"); return f; })(), s1);
   check("create payout", inc.status === 201, JSON.stringify(inc.json));
   const raw = fs.readFileSync(path.join(dataDir, "simple-tax.db"));
   const wal = fs.existsSync(path.join(dataDir, "simple-tax.db-wal")) ? fs.readFileSync(path.join(dataDir, "simple-tax.db-wal")) : Buffer.alloc(0);
   check("client name not stored in plaintext", !raw.includes("SecretCo") && !wal.includes("SecretCo"));
 
-  const exp = await call("POST", "/expenses", (() => { const f = new FormData(); f.set("date", "2027-01-05"); f.set("description", "Subcontractor"); f.set("amountNaira", "75000"); f.set("category", "subcontractor"); f.set("incomeId", String(inc.json.id)); return f; })(), s1);
+  const exp = await call("POST", "/expenses", (() => { const f = new FormData(); f.set("sourceId", String(studio.id)); f.set("date", "2027-01-05"); f.set("description", "Subcontractor"); f.set("amountNaira", "75000"); f.set("category", "subcontractor"); f.set("incomeId", String(inc.json.id)); return f; })(), s1);
   check("create cross-year linked expense", exp.status === 201 && exp.json.incomeId === inc.json.id, JSON.stringify(exp.json));
   const list = await call("GET", "/years/2026/income", undefined, s1);
   check("cross-year cost counted against its job", list.json.find((r: any) => r.id === inc.json.id)?.crossYearExpenseIds?.length === 1);
@@ -87,7 +102,7 @@ try {
   // receipts: encrypted on disk, decrypted for the owner only
   const png = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#ddd" } }).png().toBuffer();
   const up = new FormData();
-  for (const [k, v] of Object.entries({ date: "2026-03-14", client: "Zenith SecretCo", grossAmountNaira: "180000", whtDeductedNaira: "0" })) up.set(k, v);
+  for (const [k, v] of Object.entries({ sourceId: String(studio.id), date: "2026-03-14", client: "Zenith SecretCo", grossAmountNaira: "180000", whtDeductedNaira: "0" })) up.set(k, v);
   up.append("files", new File([new Uint8Array(png)], "receipt.png", { type: "image/png" }));
   check("attach receipt", (await call("PUT", `/income/${inc.json.id}`, up, s1)).status === 200);
   const atts = (await call("GET", `/attachments?incomeId=${inc.json.id}`, undefined, s1)).json;
@@ -98,13 +113,56 @@ try {
   const bytes = Buffer.from(await img.arrayBuffer());
   check("receipt decrypts for owner", img.status === 200 && bytes[0] === 0xff && bytes[1] === 0xd8);
   check("receipt hidden without session", (await fetch(`${B}/files/${file}`)).status === 401);
-  check("bad upload type rejected with 400", (await (async () => { const f = new FormData(); for (const [k, v] of Object.entries({ date: "2026-03-14", client: "X", grossAmountNaira: "1", whtDeductedNaira: "0" })) f.set(k, v); f.append("files", new File(["hi"], "notes.txt", { type: "text/plain" })); return call("POST", "/income", f, s1); })()).status === 400);
+  check("bad upload type rejected with 400", (await (async () => { const f = new FormData(); for (const [k, v] of Object.entries({ sourceId: String(studio.id), date: "2026-03-14", client: "X", grossAmountNaira: "1", whtDeductedNaira: "0" })) f.set(k, v); f.append("files", new File(["hi"], "notes.txt", { type: "text/plain" })); return call("POST", "/income", f, s1); })()).status === 400);
+
+  // per-source tax rules (spec §9)
+  const slip = await call("POST", "/salary", form({ sourceId: job.id, taxYear: 2026, periodLabel: "Jan 2026", grossPayNaira: 650000, payeDeductedNaira: 52000 }), s1);
+  check("payslip takes employer from its source", slip.status === 201 && slip.json.employer === "Kora Labs Ltd" && slip.json.employmentType === "full-time", JSON.stringify(slip.json));
+  check("payslip can't go in a freelance source", (await call("POST", "/salary", form({ sourceId: studio.id, taxYear: 2026, periodLabel: "Feb", grossPayNaira: 1 }), s1)).status === 400);
+  await call("POST", "/expenses", form({ sourceId: job.id, date: "2026-09-20", description: "Laptop repair", amountNaira: 18000 }), s1);
+  check("expense can't link a payout of another source", (await call("POST", "/expenses", form({ sourceId: job.id, date: "2026-09-20", description: "X", amountNaira: 1, incomeId: inc.json.id }), s1)).status === 400);
+  const tutoring = (await call("POST", "/sources", { type: "freelance", name: "Weekend tutoring" }, s1)).json;
+  await call("POST", "/income", form({ sourceId: tutoring.id, date: "2026-04-01", client: "Lessons", grossAmountNaira: 50000 }), s1);
+  await call("POST", "/expenses", form({ sourceId: tutoring.id, date: "2026-04-02", description: "Books", amountNaira: 200000 }), s1);
+  const ps = (await call("GET", "/years/2026/summary", undefined, s1)).json;
+  const bySource = (id: number) => ps.sources.find((x: any) => x.id === id);
+  check("salaried expenses tracked, not deducted", bySource(job.id)?.costs === 1800000 && bySource(job.id)?.deductibleCosts === 0 && bySource(job.id)?.net === 65000000 - 1800000, JSON.stringify(bySource(job.id)));
+  const freelanceProfit = ps.sources.filter((x: any) => x.type === "freelance").reduce((n: number, x: any) => n + x.contribution, 0);
+  check("a source's loss doesn't cross sources", bySource(tutoring.id)?.contribution === 0 && ps.tax.sideIncomeProfit === freelanceProfit, JSON.stringify([ps.tax.sideIncomeProfit, freelanceProfit]));
+  check("tax shares add up to the tax", ps.tax.configMissing || ps.sources.reduce((n: number, x: any) => n + x.taxShare, 0) === ps.tax.taxDue, JSON.stringify(ps.sources.map((x: any) => x.taxShare)));
+  check("credits stay with their source", bySource(job.id)?.credits === 5200000 && bySource(studio.id)?.credits === 0);
+  check("non-empty source can't be deleted", (await call("DELETE", `/sources/${tutoring.id}`, undefined, s1)).status === 409);
+  check("archive a source", (await call("PUT", `/sources/${tutoring.id}`, { name: "Weekend tutoring", archived: true }, s1)).json.archived === true);
+  const moved = await call("PUT", `/income/${inc.json.id}`, form({ sourceId: tutoring.id, date: "2026-03-14", client: "Zenith SecretCo", grossAmountNaira: 180000 }), s1);
+  const followed = (await call("GET", `/expenses/${exp.json.id}`, undefined, s1)).json;
+  check("moving a payout takes its linked expenses", moved.json.sourceId === tutoring.id && followed.sourceId === tutoring.id, JSON.stringify([moved.json.sourceId, followed.sourceId]));
+  await call("PUT", `/income/${inc.json.id}`, form({ sourceId: studio.id, date: "2026-03-14", client: "Zenith SecretCo", grossAmountNaira: 180000 }), s1);
+  const empty = (await call("POST", "/sources", { type: "freelance", name: "Nothing yet" }, s1)).json;
+  check("empty source can be deleted", (await call("DELETE", `/sources/${empty.id}`, undefined, s1)).status === 200);
+
+  // rows from before sources get them at unlock
+  sqlite(`update employment set source_id = null`);
+  sqlite(`update income set source_id = null`);
+  sqlite(`update expenses set source_id = null`);
+  sqlite(`delete from income_sources where id in (${job.id}, ${tutoring.id})`);
+  await call("POST", "/sessions/lock", undefined, s1);
+  const s1b = (await call("POST", "/sessions", { profileId: created.json.profile.id, passcode: "123456" })).json.sessionId as string;
+  const after = (await call("GET", "/years/2026/summary", undefined, s1b)).json;
+  const names = after.sources.map((x: any) => `${x.type}:${x.name}`).sort();
+  // Payouts all go to the profile's first freelance source ("Side income" when legacy rows were imported).
+  check("unlock assigns sources to old rows", sqlite("select count(*) n from income where source_id is null") === '[{"n":0}]' && names.includes("salaried:Kora Labs Ltd") && new Set(after.incomes.map((x: any) => x.sourceId)).size === 1, JSON.stringify(names));
 
   // reliefs feed the tax engine
-  check("add rent relief", (await call("POST", "/reliefs", { taxYear: 2026, type: "rent", detail: "Flat", amountNaira: 3000000, expenseId: null }, s1)).status === 201);
-  const sum = (await call("GET", "/years/2026/summary", undefined, s1)).json;
+  check("add rent relief", (await call("POST", "/reliefs", { taxYear: 2026, type: "rent", detail: "Flat", amountNaira: 3000000, expenseId: null }, s1b)).status === 201);
+  const sum = (await call("GET", "/years/2026/summary", undefined, s1b)).json;
   check("rent relief applied (20% capped)", sum.tax.rentRelief === 50000000 || sum.tax.configMissing, String(sum.tax.rentRelief));
-  check("tax review marks bands verified", (await call("PUT", "/years/2026/tax-review", { reviewed: true }, s1)).json.reviewedAt !== null && (await call("GET", "/years/2026/summary", undefined, s1)).json.tax.verified === true);
+  check("tax review marks bands verified", (await call("PUT", "/years/2026/tax-review", { reviewed: true }, s1b)).json.reviewedAt !== null && (await call("GET", "/years/2026/summary", undefined, s1b)).json.tax.verified === true);
+
+  // partial export by source
+  const px = await call("POST", "/exports", { years: [2026], includeReceipts: false, sourceIds: [studio.id] }, s1b);
+  let pst = px.json;
+  for (let i = 0; i < 40 && pst.status === "generating"; i++) { await new Promise((r) => setTimeout(r, 250)); pst = (await call("GET", "/exports", undefined, s1b)).json.find((e: any) => e.id === px.json.id); }
+  check("partial export by source is ready", pst.status === "ready" && JSON.stringify(pst.sourceIds) === JSON.stringify([studio.id]), JSON.stringify(pst));
 
   // second profile can't see the first one's records
   const other = await call("POST", "/profiles", { name: "Tunde B", currency: "USD", passcode: "654321", recoveryCode: "23456-789AB-CDEFG-HJKMN-PQRST" });
@@ -114,7 +172,7 @@ try {
   check("cannot read another profile's receipt", (await fetch(`${B}/files/${file}?s=${s2}`)).status === 404);
 
   // lock, unlock, attempts
-  check("lock ends session", (await call("POST", "/sessions/lock", undefined, s1)).status === 200 && (await call("GET", "/years", undefined, s1)).status === 401);
+  check("lock ends session", (await call("POST", "/sessions/lock", undefined, s1b)).status === 200 && (await call("GET", "/years", undefined, s1b)).status === 401);
   const pid = created.json.profile.id as string;
   const wrong = await call("POST", "/sessions", { profileId: pid, passcode: "000000" });
   check("wrong passcode → 403 with attempts left", wrong.status === 403 && wrong.json.attemptsLeft === 4, JSON.stringify(wrong.json));
@@ -152,7 +210,8 @@ try {
   // backup → reset → restore
   const unlocked1 = await call("POST", "/sessions", { profileId: other.json.profile.id, passcode: "333333" });
   const s4 = unlocked1.json.sessionId as string;
-  await call("POST", "/income", (() => { const f = new FormData(); f.set("date", "2026-05-01"); f.set("client", "BackupCo"); f.set("grossAmountNaira", "1000"); f.set("whtDeductedNaira", "0"); return f; })(), s4);
+  const bsrc = (await call("POST", "/sources", { type: "freelance", name: "Backup biz" }, s4)).json;
+  await call("POST", "/income", (() => { const f = new FormData(); f.set("sourceId", String(bsrc.id)); f.set("date", "2026-05-01"); f.set("client", "BackupCo"); f.set("grossAmountNaira", "1000"); f.set("whtDeductedNaira", "0"); return f; })(), s4);
   const bk = await fetch(`${B}/backup?s=${s4}`);
   const bkBytes = Buffer.from(await bk.arrayBuffer());
   check("backup downloads", bk.status === 200 && bkBytes.length > 0);
@@ -164,6 +223,8 @@ try {
   check("backup preview counts", prev.status === 200 && prev.json.counts.income === 1, JSON.stringify(prev.json));
   const rf = new FormData(); rf.set("passcode", "333333"); rf.append("files", new File([bkBytes], "b.simpletax"));
   check("restore brings records back", (await call("POST", "/backup/restore", rf, s4)).status === 200 && (await call("GET", "/years/2026/income", undefined, s4)).json[0]?.client === "BackupCo");
+  const restoredSources = (await call("GET", "/sources", undefined, s4)).json;
+  check("restore brings sources back", restoredSources.length === 1 && restoredSources[0].name === "Backup biz" && (await call("GET", "/years/2026/income", undefined, s4)).json[0]?.sourceId === restoredSources[0].id, JSON.stringify(restoredSources));
   const xf = new FormData(); xf.append("files", new File([bkBytes], "b.simpletax"));
   const s5 = (await call("POST", "/profiles", { name: "Third", currency: "NGN", passcode: "999999", recoveryCode: "ABCDE-FGHJK-MNPQR-STUVW-XYZ23" })).json.sessionId;
   check("another profile can't open the backup without a secret", (await call("POST", "/backup/preview", xf, s5)).json.code === "needs-secret");
@@ -176,7 +237,7 @@ try {
   check("delete needs exact name", (await call("POST", "/profile/delete", { passcode: "333333", name: "tunde" }, s4)).status === 403);
   check("delete profile", (await call("POST", "/profile/delete", { passcode: "333333", name: "Tunde B" }, s4)).status === 200);
   check("deleted profile gone from picker", !(await call("GET", "/profiles")).json.some((p: any) => p.name === "Tunde B"));
-  const leftovers = fs.readdirSync(path.join(dataDir, "exports"));
+  const leftovers = fs.readdirSync(path.join(dataDir, "exports")).filter((f) => f.startsWith(`export-${ex.json.id}-`));
   check("deleted profile's export files removed", leftovers.length === 0, leftovers.join(","));
 } finally {
   api.kill();

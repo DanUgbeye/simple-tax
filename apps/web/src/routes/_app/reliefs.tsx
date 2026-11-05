@@ -102,7 +102,7 @@ function ReliefsPage() {
     ],
   });
   const payslipLink = (
-    <Link to="/salary" search={{ year: taxYear }} className="inline-flex items-center gap-1.5 text-caption font-medium text-action hover:underline">
+    <Link to="/income" search={{ year: taxYear }} className="inline-flex items-center gap-1.5 text-caption font-medium text-action hover:underline">
       <AppIcon name="briefcase" className="size-3.5" />
       Payslips
     </Link>

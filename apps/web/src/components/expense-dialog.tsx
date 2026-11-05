@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from "react";
 import { useRouter } from "@tanstack/react-router";
-import { ExpenseCategories, type Expense } from "@simple-tax/core";
+import { ExpenseCategories, type Expense, type IncomeSource } from "@simple-tax/core";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { Button } from "@/components/ui/button";
@@ -13,25 +13,36 @@ import { CATEGORY_LABEL, type PayoutOption } from "@/lib/records";
 
 const NONE = "none";
 
-/** Record an expense / Edit expense (board row 06 modals). */
+/**
+ * Record an expense / Edit expense (board row 06 modals). Every expense
+ * belongs to an income source; only a freelance source's are deductible, and
+ * the linked payout must be one of that source's.
+ */
 export function ExpenseDialog({
   open,
   onOpenChange,
   taxYear,
   expense,
   payouts,
+  sources,
+  presetSourceId,
   presetPayoutId,
   onDelete,
   onManageReceipts,
+  focusField,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   taxYear: number;
   expense?: Expense;
   payouts: PayoutOption[];
+  sources: IncomeSource[];
+  presetSourceId?: number;
   presetPayoutId?: number;
   onDelete?: () => void;
   onManageReceipts?: () => void;
+  /** Open with this field focused (Flow 12: resolve a missing amount). */
+  focusField?: string;
 }) {
   const router = useRouter();
   const formId = useId();
@@ -41,6 +52,8 @@ export function ExpenseDialog({
   const today = new Date().toISOString().slice(0, 10);
   const [date, setDate] = useState("");
   const [link, setLink] = useState(NONE);
+  const [sourceId, setSourceId] = useState("");
+  const [sourceError, setSourceError] = useState<string | undefined>();
   const [category, setCategory] = useState("other");
 
   useEffect(() => {
@@ -48,10 +61,18 @@ export function ExpenseDialog({
     setFiles([]);
     setDate(expense?.date ?? (today.startsWith(String(taxYear)) ? today : `${taxYear}-01-01`));
     setLink(expense?.incomeId != null ? String(expense.incomeId) : presetPayoutId != null ? String(presetPayoutId) : NONE);
+    const fromPayout = presetPayoutId != null ? payouts.find((p) => p.id === presetPayoutId)?.sourceId : undefined;
+    const active = sources.filter((x) => !x.archived);
+    const only = active.length === 1 ? active[0]!.id : undefined;
+    const initial = expense?.sourceId ?? fromPayout ?? presetSourceId ?? only;
+    setSourceId(initial != null ? String(initial) : "");
+    setSourceError(undefined);
     setCategory(expense?.category ?? "other");
-  }, [open, expense, presetPayoutId, taxYear, today]);
+  }, [open, expense, presetPayoutId, presetSourceId, payouts, sources, taxYear, today]);
 
-  const options = [...payouts].sort((a, b) => b.date.localeCompare(a.date));
+  const source = sources.find((x) => String(x.id) === sourceId);
+  const choices = sources.filter((x) => !x.archived || String(x.id) === sourceId);
+  const options = payouts.filter((p) => String(p.sourceId) === sourceId).sort((a, b) => b.date.localeCompare(a.date));
   const deductedIn = date.slice(0, 4);
   const linkedPayout = payouts.find((p) => String(p.id) === link);
 
@@ -59,6 +80,7 @@ export function ExpenseDialog({
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
+      autoFocusName={focusField}
       title={expense ? "Edit expense" : "Record an expense"}
       subtitle={expense ? `${expense.description} · ${longDate(expense.date)}` : undefined}
       footer={
@@ -76,6 +98,10 @@ export function ExpenseDialog({
         className="flex flex-col gap-3"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (!sourceId) {
+            setSourceError("Choose the income source this cost belongs to.");
+            return;
+          }
           const form = new FormData(e.currentTarget);
           const fields: Record<string, string> = {
             date,
@@ -84,7 +110,8 @@ export function ExpenseDialog({
             amountNaira: String(form.get("amountNaira") ?? "").replace(/[,\s]/g, ""),
             category,
           };
-          if (link !== NONE) fields.incomeId = link;
+          fields.sourceId = sourceId;
+          if (link !== NONE && source?.type === "freelance") fields.incomeId = link;
           setBusy(true);
           try {
             if (expense) await api.call("updateExpense", { params: { id: expense.id }, fields: fields as never });
@@ -120,14 +147,37 @@ export function ExpenseDialog({
           options={ExpenseCategories.map((c) => ({ value: c, label: CATEGORY_LABEL[c] ?? c }))}
         />
         <SelectField
-          label="Linked to payout"
-          value={link}
-          onValueChange={setLink}
-          options={[
-            { value: NONE, label: "Not linked · overhead" },
-            ...options.map((p) => ({ value: String(p.id), label: `${p.client} · ${longDate(p.date)}` })),
-          ]}
+          label="Income source"
+          required
+          value={sourceId}
+          placeholder="Choose a source"
+          error={sourceError}
+          onValueChange={(v) => {
+            setSourceId(v);
+            setSourceError(undefined);
+            setLink(NONE);
+          }}
+          options={choices.map((x) => ({ value: String(x.id), label: `${x.name} · ${x.type === "salaried" ? "Salaried" : "Freelance"}` }))}
         />
+        {source?.type === "salaried" ? (
+          <p className="rounded-md bg-warning-tint px-3 py-2 text-caption text-warning">
+            Not deductible. Employees can’t deduct work costs; this counts in {source.name}’s net but never reduces your tax.
+          </p>
+        ) : (
+          source && (
+            <SelectField
+              label="Linked to payout"
+              optional
+              value={link}
+              onValueChange={setLink}
+              hint={`Only ${source.name}’s payouts are listed.`}
+              options={[
+                { value: NONE, label: "Not linked · overhead" },
+                ...options.map((p) => ({ value: String(p.id), label: `${p.client} · ${longDate(p.date)}` })),
+              ]}
+            />
+          )
+        )}
         {linkedPayout && linkedPayout.taxYear !== Number(deductedIn) && (
           <p className="rounded-md bg-action-tint px-3 py-2 text-caption text-action">
             Cross-year: the payout is in {linkedPayout.taxYear}; this cost is deducted in {deductedIn}.

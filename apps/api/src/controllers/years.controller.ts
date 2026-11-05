@@ -4,8 +4,8 @@ import { ZodPipe } from "../zod.pipe";
 import { RecordsService } from "../records.service";
 import { CurrentSession, type Session } from "../sessions";
 
-const option = (r: { id: number; date: string; client: string; grossAmount: number; taxYear: number }) => ({
-  id: r.id, date: r.date, client: r.client, grossAmount: r.grossAmount, taxYear: r.taxYear,
+const option = (r: { id: number; date: string; client: string; grossAmount: number; taxYear: number; sourceId: number }) => ({
+  id: r.id, date: r.date, client: r.client, grossAmount: r.grossAmount, taxYear: r.taxYear, sourceId: r.sourceId,
 });
 
 @Controller()

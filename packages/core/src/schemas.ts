@@ -10,9 +10,27 @@ const isoDate = z.iso.date();
 
 export const EmploymentTypes = ["full-time", "part-time", "contract", "other"] as const;
 
+export const SourceTypes = ["salaried", "freelance"] as const;
+export type SourceType = (typeof SourceTypes)[number];
+
+/** A job (salaried) or a freelance business / side hustle (docs/flows-and-ui.md §9). */
+export const IncomeSourceSchema = z.object({
+  id: z.int().positive(),
+  type: z.enum(SourceTypes),
+  name: z.string(),
+  /** Salaried: who pays the salary. */
+  employer: z.string().nullable(),
+  /** Freelance: the trading name, if any. */
+  businessName: z.string().nullable(),
+  employmentType: z.enum(EmploymentTypes).nullable(),
+  notes: z.string().nullable(),
+  archived: z.boolean(),
+});
+
 export const EmploymentSchema = z.object({
   id: z.int().positive(),
   taxYear: z.int(),
+  sourceId: z.int().positive(),
   employer: z.string(),
   periodLabel: z.string(),
   employmentType: z.enum(EmploymentTypes),
@@ -28,6 +46,7 @@ export const IncomeSchema = z.object({
   id: z.int().positive(),
   date: isoDate,
   taxYear: z.int(),
+  sourceId: z.int().positive(),
   client: z.string(),
   description: z.string().nullable(),
   grossAmount: kobo,
@@ -38,6 +57,7 @@ export const ExpenseSchema = z.object({
   id: z.int().positive(),
   date: isoDate,
   taxYear: z.int(),
+  sourceId: z.int().positive(),
   /** What the cost was for (required on the board's form). */
   description: z.string(),
   /** Who was paid · optional. */
@@ -80,6 +100,8 @@ export const ExportSchema = z.object({
   id: z.int().positive(),
   createdAt: z.string(),
   years: z.array(z.int()),
+  /** Null = every source. */
+  sourceIds: z.array(z.int()).nullable(),
   includeReceipts: z.boolean(),
   status: z.enum(["generating", "ready", "failed"]),
   sizeBytes: z.int().nullable(),
@@ -143,6 +165,27 @@ export const TaxResultSchema = z.object({
   effectiveRate: z.number(),
 });
 
+/**
+ * One source's year. `contribution` is what it adds to income before reliefs
+ * (salaried: gross; freelance: profit floored at zero). Tax is computed once on
+ * all income and split by contribution; credits stay with their source.
+ */
+export const SourceSummarySchema = IncomeSourceSchema.extend({
+  gross: kobo,
+  /** Every expense of the source dated in the year. */
+  costs: kobo,
+  /** The part of `costs` that reduces tax (freelance only). */
+  deductibleCosts: kobo,
+  net: z.number().int(),
+  contribution: kobo,
+  /** PAYE (salaried) or WHT (freelance) already withheld. */
+  credits: kobo,
+  taxShare: kobo,
+  /** contribution ÷ all contributions, 0–1. */
+  share: z.number(),
+  records: z.int(),
+});
+
 export const YearSummarySchema = z.object({
   taxYear: z.int(),
   incomes: z.array(IncomeWithCostsSchema),
@@ -153,6 +196,7 @@ export const YearSummarySchema = z.object({
   taxReviewedAt: z.string().nullable(),
   linkedExpensesTotal: kobo,
   overheadExpensesTotal: kobo,
+  sources: z.array(SourceSummarySchema),
   tax: TaxResultSchema,
 });
 
@@ -172,6 +216,8 @@ export const ExpenseCategories = [
   "travel", "internet & phone", "professional fees", "bank charges", "other",
 ] as const;
 
+export type IncomeSource = z.infer<typeof IncomeSourceSchema>;
+export type SourceSummary = z.infer<typeof SourceSummarySchema>;
 export type Employment = z.infer<typeof EmploymentSchema>;
 export type Income = z.infer<typeof IncomeSchema>;
 export type Expense = z.infer<typeof ExpenseSchema>;

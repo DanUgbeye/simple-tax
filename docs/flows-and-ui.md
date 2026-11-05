@@ -1,4 +1,4 @@
-# SimpleTax — Flows & UI Inventory (v0.3)
+# SimpleTax — Flows & UI Inventory (v0.4)
 
 Source of truth for what we build. Mirrors the design system board (`simple-tax-ui.pen`).
 Every screen, flow and component referenced here should trace back to a rule below.
@@ -193,7 +193,7 @@ Status: ✅ on board · ◐ partial · ⬜ to design/build.
 ### Core loop
 1. ✅ **First run** → F23 setup → empty Side income → record payout → list with one row.
 2. ✅ **Record payout** — form designed (desktop); post-save return/feedback to spec (toast + row visible).
-3. ◐ **Validation** (native required/format checks + error toasts; no summary-and-scroll yet) — error input/caption designed; full-form invalid pattern (summary + scroll-to-first).
+3. ✅ **Validation** — native required/format checks; every `FormDialog` shows a summary of the fields that failed ("Check 2 fields: Date received, Client.") and scrolls the first into view; API errors arrive as toasts.
 4. ✅ **Edit payout** — same form prefilled, from row/card Edit.
 5. ✅ **Delete payout** — AlertDialog confirm; entry from row overflow / edit form.
 6. ✅ **Attach proof while recording** — dropzone designed; chosen/uploading/attached-list states to spec.
@@ -202,13 +202,13 @@ Status: ✅ on board · ◐ partial · ⬜ to design/build.
 9. ✅ **Standalone cost → link later.**
 10. ✅ **Cross-year cost attribution** — inline explanation mechanism.
 11. ✅ **Withholding tax + credit tracking** — "Deducted in YYYY" lifecycle.
-12. ⬜ **Resolve missing amount** (not built) — chip → edit with field focused.
+12. ✅ **Resolve missing amount** — a payout, expense or payslip saved with a zero amount shows an "Add amount" chip in place of the figure; it opens the edit dialog with the amount focused and selected.
 
 ### Other sections
-13. ✅ **Expenses CRUD** (mirrors payouts). 14. ✅ **Salary** (employer, payslips, PAYE). 15. ✅ **Reliefs**. 16. ✅ **Overview** (combined picture, drill-down, currency-aware).
+13. ✅ **Expenses CRUD** (mirrors payouts; cross-source, filter by source). 14. ✅ **Income sources** (§9 — replaces Side income + Salary). 15. ✅ **Reliefs**. 16. ✅ **Overview** (BY INCOME SOURCE, drill-down, currency-aware).
 
 ### Report
-17. ✅ **Exports page** — **Export report modal** (scope: current year / all years, include-receipts switch, PDF note), generating state, printable PDF layout, and **exports history**: every export tracked with date, scope, years, format, size and status (Ready / Generating / Failed) with re-download and retry.
+17. ✅ **Exports page** — **Export report modal** (scope: current year / selected / all years, **income sources** (all, or pick some), include-receipts switch, PDF note), generating state with **Cancel**, printable PDF layout, and **exports history**: every export tracked with date, scope (and sources), years, format, size and status (Ready / Generating / Failed) with re-download and retry. A partial (some-sources) report lists only those sources' records, their net and allocated tax, and states the full-year total it comes from.
 
 ### Access & system
 18. ✅ **Year switch** — desktop Select, mobile sheet; empty-year state.
@@ -230,9 +230,11 @@ Status: ✅ on board · ◐ partial · ⬜ to design/build.
 | `/setup` | Wizard card on wash, step indicator | same, 44px targets | each step + invalid |
 | `/lock` | Profile picker ↔ passcode pad | same | error, cooldown, hint shown, recovery entry |
 | `/` Overview | summary band, BY SOURCE, TAX SNAPSHOT, bands | stacked cards | first use, estimate unavailable, unverified warning |
-| `/income`, `/income/$id` | search · filters · summary · table; payout details page | rail / stacked cards + action menu | empty, no matches, year-empty |
-| `/expenses`, `/expenses/$id` | same pattern, "Deducted in YYYY" chip | same | same |
-| `/salary`, `/salary/$id` | same pattern, duplicate-period review | same | same |
+| `/income` | Income sources: summary band, "One tax, shared." note, SOURCE · TYPE · GROSS · COSTS · NET · SHARE OF TAX | rail (no type/gross) / source cards | no sources yet |
+| `/sources/$id` | header (name, type, actions: year · Edit source · Record payout / Add payslip · … archive/delete) · summary band · Payouts or Payslips (search, filters, table) · Expenses | same, stacked | empty year, archived |
+| `/income/$id`, `/salary/$id` | payout / payslip details, back to its source | stacked + action bar | — |
+| `/salary` | redirects to `/income` | | |
+| `/expenses`, `/expenses/$id` | same pattern, "Deducted in YYYY" chip, source on each row, filter by source | same | same |
 | `/reliefs` | TOTAL RELIEFS band, TYPE·DETAIL·AMOUNT table | stacked | empty |
 | `/exports` | history table (DATE · SCOPE with size subline · YEARS · FORMAT · STATUS · ACTION); **Export report opens a modal** | full-width trigger button + stacked history cards (size in scope line) | generating · ready · failed · retry |
 | `/settings` | Profile · Security · Backup & restore · Tax · Reset-or-remove cards | single column | every action in a dialog |
@@ -372,7 +374,7 @@ Existing sections already cover: buttons, badges, avatars, tooltip, toast, input
 
 ---
 
-## 9 · Income sources (v0.4 spec — agreed 2026-11-04, not yet designed or built)
+## 9 · Income sources (v0.4 — agreed 2026-11-04, board row 10, built 2026-11-05)
 
 An **income source** is one stream of income the person has: a job, or a freelance business /
 side hustle. Every income record and every expense belongs to exactly one source. ("Profile" stays
@@ -439,7 +441,24 @@ enter the tax computation. Freelance expenses are deductible against their own s
 `source_id` required on payslips, payouts and expenses; summary gains `sources[]` with gross, costs,
 net, credits and allocated tax; `POST /exports` gains `sourceIds?`.
 
+### As built (migration `0002_income_sources`, 2026-11-05)
+
+- **Tables:** `income_sources` (type, archived, encrypted payload: name, employer, business name,
+  employment type, notes); `source_id` on `employment`, `income`, `expenses`; `source_ids` on `exports`.
+- **Migration of existing rows** runs at unlock (`RecordsService.ensureSources`) because the employer
+  names that decide the grouping are encrypted. It follows the rules above. Restoring a version 1
+  backup and the pre-profiles import use the same rules (`sourcePicker`). Backups are version 2 and
+  carry sources.
+- **Payslips** take employer and employment type from their source; renaming a job renames its payslips.
+- **Moving** a payout to another freelance source (Edit payout → Income source) moves its linked expenses too.
+- **Delete** only works on a source with no records in any year (409 otherwise); **Archive** hides it
+  from the record forms and the export picker; archived sources still show in years they have records.
+- **Tax:** `computeTax` takes `freelance[]` (gross + deductible per source) and floors each profit at
+  zero; `allocate()` splits the tax by contribution in whole kobo (largest remainder) so shares add up
+  exactly. `scripts/check-tax.ts` and `scripts/check-api.mts` cover both rules.
+- **Deducted-in year** stays derived from the payment date (decided 2026-11-05); the board shows it as
+  a read-only line, not a select.
+
 ### Open
 
-- Moving records between sources (needed for the "split Side income" step).
-- Archived sources: hidden from pickers, still in past years' reports.
+- Loss carry-forward against the same business's later profit (confirm the rule first).

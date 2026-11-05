@@ -1,6 +1,8 @@
 import { resolveYear } from "@/lib/year";
 import type { ReactNode } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { plural } from "@/lib/format";
+import { SOURCE_ICON } from "@/lib/records";
 import { api } from "@/api";
 import { AppIcon } from "@/components/app-icon";
 import { PageHeader } from "@/components/page-header";
@@ -57,19 +59,12 @@ function Overview() {
         <EmptyState
           icon="layout-dashboard"
           title="Start with your income"
-          body="Add a client payout or a payslip. Then track business costs and reliefs as you go."
+          body="Add your job or freelance business as an income source, then record payslips or payouts. Track costs and reliefs as you go."
           action={
             <Button asChild>
               <Link to="/income" search={{ year: taxYear }}>
                 <AppIcon name="plus" />
-                Record payout
-              </Link>
-            </Button>
-          }
-          secondary={
-            <Button variant="outline" asChild>
-              <Link to="/salary" search={{ year: taxYear }}>
-                Add payslip
+                Add income source
               </Link>
             </Button>
           }
@@ -107,10 +102,7 @@ function Overview() {
     );
   }
 
-  const sources = [
-    { key: "salary", label: "Salary", icon: "briefcase", to: "/salary" as const, gross: t.employmentGross, costs: null as number | null, net: t.employmentGross },
-    { key: "side", label: "Side income", icon: "banknote", to: "/income" as const, gross: t.sideIncomeGross, costs: t.totalDeductibleExpenses, net: t.sideIncomeProfit },
-  ];
+  const sources = summary.sources;
 
   return (
     <div className="flex flex-col gap-[18px] md:gap-5 lg:gap-6">
@@ -131,7 +123,7 @@ function Overview() {
 
       <SummaryBand
         metrics={[
-          { label: "Total income", kobo: t.totalIncome, hint: "salary + side profit" },
+          { label: "Total income", kobo: t.totalIncome, hint: `${plural(sources.length, "income source")} · ${taxYear}` },
           { label: "Estimated tax", kobo: t.taxDue, hint: `${(t.effectiveRate * 100).toFixed(1)}% effective` },
           { label: "Net kept", kobo: t.totalIncome - t.taxDue, hint: "after estimated tax", tone: "action" },
         ]}
@@ -139,19 +131,21 @@ function Overview() {
 
       <div className="flex flex-col gap-5 lg:flex-row">
         <section className="flex min-w-0 flex-1 flex-col gap-2.5">
-          <p className="label-mono">By source</p>
+          <p className="label-mono">By income source</p>
           <BorderedTable>
             <TableSection show="wide">
               <TableHead columns={SOURCE_COLUMNS} labels={["Source", "Gross", "Costs", "Net", ""]} />
               {sources.map((s) => (
-                <Link key={s.key} to={s.to} search={{ year: taxYear }} className="block border-b border-rule last:border-b-0 hover:bg-wash/60">
+                <Link key={s.id} to="/sources/$id" params={{ id: String(s.id) }} search={{ year: taxYear }} className="block border-b border-rule last:border-b-0 hover:bg-wash/60">
                   <TableRow columns={SOURCE_COLUMNS} className="border-b-0">
-                    <span className="flex items-center gap-2.5 font-medium">
-                      <AppIcon name={s.icon} className="text-muted-foreground" />
-                      {s.label}
+                    <span className="flex min-w-0 items-center gap-2.5 font-medium">
+                      <AppIcon name={SOURCE_ICON[s.type]!} className="text-muted-foreground" />
+                      <span className="truncate">{s.name}</span>
                     </span>
                     <span className="tabular-nums">{money(s.gross)}</span>
-                    <span className="text-muted-foreground tabular-nums">{s.costs === null ? "—" : money(s.costs)}</span>
+                    <span className="text-muted-foreground tabular-nums" title={s.type === "salaried" && s.costs > 0 ? "Not deductible" : undefined}>
+                      {s.costs === 0 ? "—" : money(s.costs)}
+                    </span>
                     <span className="font-medium tabular-nums">{money(s.net)}</span>
                     <AppIcon name="chevron-right" className="text-muted-foreground" />
                   </TableRow>
@@ -160,18 +154,18 @@ function Overview() {
             </TableSection>
             <TableSection show="mobile">
               {sources.map((s) => (
-                <Link key={s.key} to={s.to} search={{ year: taxYear }} className="block border-b border-rule last:border-b-0">
+                <Link key={s.id} to="/sources/$id" params={{ id: String(s.id) }} search={{ year: taxYear }} className="block border-b border-rule last:border-b-0">
                   <MobileRow className="gap-1.5 border-b-0">
                     <span className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-2.5 text-control font-medium text-ink">
-                        <AppIcon name={s.icon} className="text-muted-foreground" />
-                        {s.label}
+                        <AppIcon name={SOURCE_ICON[s.type]!} className="text-muted-foreground" />
+                        {s.name}
                       </span>
                       <AppIcon name="chevron-right" className="text-muted-foreground" />
                     </span>
                     <span className="text-caption text-muted-foreground">
                       Gross {money(s.gross)}
-                      {s.costs !== null && ` · Costs ${money(s.costs)}`} · Net {money(s.net)}
+                      {s.costs > 0 && ` · Costs ${money(s.costs)}`} · Net {money(s.net)}
                     </span>
                   </MobileRow>
                 </Link>
@@ -188,7 +182,7 @@ function Overview() {
             <Ledger label="Regime">{t.regime}</Ledger>
             <Ledger label="Taxable income">{money(t.taxableIncome)}</Ledger>
             <Ledger label="Reliefs applied">{money(t.totalReliefs)}</Ledger>
-            <Ledger label="PAYE withheld">{money(t.taxAlreadyPaid)}</Ledger>
+            <Ledger label="PAYE / WHT withheld">{money(t.taxAlreadyPaid)}</Ledger>
             <Ledger label={t.balance >= 0 ? "Balance to pay" : "Overpaid"} strong>
               {money(Math.abs(t.balance))}
             </Ledger>

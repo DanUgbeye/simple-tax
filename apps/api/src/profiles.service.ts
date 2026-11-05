@@ -89,7 +89,15 @@ export class ProfilesService {
     const session = this.sessions.open(id, dek);
     // Records from before profiles existed belong to whoever sets up first.
     if (isFirst) await importLegacyRecords(this.records, session);
+    this.records.ensureSources(session);
     return { sessionId: session.id, profile: toSessionProfile(this.user(id)) };
+  }
+
+  /** Opens a session; rows from before income sources existed get theirs now (needs the key). */
+  private unlocked(userId: string, dek: Buffer): string {
+    const session = this.sessions.open(userId, dek);
+    this.records.ensureSources(session);
+    return session.id;
   }
 
   /** Checks the passcode with the per-profile attempt limit and returns the data key. */
@@ -108,7 +116,7 @@ export class ProfilesService {
   async unlock(profileId: string, passcode: string) {
     const u = this.user(profileId);
     const dek = await this.checkPasscode(u, passcode);
-    return { sessionId: this.sessions.open(u.id, dek).id, profile: toSessionProfile(u) };
+    return { sessionId: this.unlocked(u.id, dek), profile: toSessionProfile(u) };
   }
 
   /** Recovery code unwraps the key; the DEK is re-wrapped against the new passcode. */
@@ -126,7 +134,7 @@ export class ProfilesService {
     }
     await this.setPasscode(u.id, dek, newPasscode);
     this.sessions.closeAllFor(u.id);
-    return { sessionId: this.sessions.open(u.id, dek).id, profile: toSessionProfile(this.user(u.id)) };
+    return { sessionId: this.unlocked(u.id, dek), profile: toSessionProfile(this.user(u.id)) };
   }
 
   private async setPasscode(userId: string, dek: Buffer, passcode: string) {

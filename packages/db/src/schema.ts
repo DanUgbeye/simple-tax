@@ -38,12 +38,38 @@ export const users = sqliteTable("users", {
 const owner = () => text("user_id").notNull().references(() => users.id, { onDelete: "cascade" });
 const created = () => text("created_at").notNull().default(sql`(datetime('now'))`);
 
+/**
+ * Income sources (docs/flows-and-ui.md §9): a job or a freelance business.
+ * Payload: name, employer (salaried), businessName (freelance), employmentType (salaried), notes.
+ */
+export const incomeSources = sqliteTable(
+  "income_sources",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: owner(),
+    type: text("type", { enum: ["salaried", "freelance"] }).notNull(),
+    archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+    payload: text("payload").notNull(),
+    createdAt: created(),
+  },
+  (t) => [index("sources_user_idx").on(t.userId)],
+);
+
+/**
+ * Every payslip, payout and expense belongs to one source. Null only for rows
+ * written before sources existed; they are assigned when their profile next
+ * unlocks (RecordsService.ensureSources), since the employer names that decide
+ * the grouping are inside the encrypted payloads.
+ */
+const source = () => integer("source_id").references(() => incomeSources.id);
+
 /** Salary. Payload: employer, periodLabel, employmentType, grossPay, payeDeducted, pension, nhf, nhis, notes. */
 export const employment = sqliteTable(
   "employment",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     userId: owner(),
+    sourceId: source(),
     taxYear: integer("tax_year").notNull(),
     payload: text("payload").notNull(),
     createdAt: created(),
@@ -57,6 +83,7 @@ export const income = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     userId: owner(),
+    sourceId: source(),
     date: text("date").notNull(),
     taxYear: integer("tax_year").notNull(),
     payload: text("payload").notNull(),
@@ -74,6 +101,7 @@ export const expenses = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     userId: owner(),
+    sourceId: source(),
     date: text("date").notNull(),
     taxYear: integer("tax_year").notNull(),
     incomeId: integer("income_id").references(() => income.id, { onDelete: "set null" }),
@@ -129,6 +157,8 @@ export const exports = sqliteTable(
     /** JSON array of tax years. */
     years: text("years").notNull(),
     includeReceipts: integer("include_receipts", { mode: "boolean" }).notNull().default(true),
+    /** JSON array of income source ids; null = every source. */
+    sourceIds: text("source_ids"),
     status: text("status", { enum: ["generating", "ready", "failed"] }).notNull().default("generating"),
     filename: text("filename"),
     sizeBytes: integer("size_bytes"),
@@ -150,6 +180,7 @@ export const taxReviews = sqliteTable(
 );
 
 export type UserRow = typeof users.$inferSelect;
+export type IncomeSourceRow = typeof incomeSources.$inferSelect;
 export type IncomeRow = typeof income.$inferSelect;
 export type ExpenseRow = typeof expenses.$inferSelect;
 export type EmploymentRow = typeof employment.$inferSelect;

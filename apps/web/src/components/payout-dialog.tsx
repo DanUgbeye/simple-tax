@@ -1,39 +1,55 @@
 import { useEffect, useId, useState } from "react";
 import { useRouter } from "@tanstack/react-router";
-import type { Income } from "@simple-tax/core";
+import type { Income, IncomeSource } from "@simple-tax/core";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AppIcon } from "./app-icon";
-import { DialogActions, FormDialog, FormField, useCurrencySymbol } from "./kit";
+import { DialogActions, FormDialog, FormField, SelectField, useCurrencySymbol } from "./kit";
 import { PendingFiles } from "./receipts";
 import { errorMessage, formFields, longDate } from "@/lib/format";
 
-/** Record a payout / Edit payout (board row 04 modals). */
+/**
+ * Record a payout / Edit payout (board row 04 modals), into a freelance
+ * source. Editing can move the payout to another freelance source; its linked
+ * expenses move with it.
+ */
 export function PayoutDialog({
   open,
   onOpenChange,
   taxYear,
+  sourceId,
+  sources,
   payout,
   onDelete,
   onManageReceipts,
+  focusField,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   taxYear: number;
+  sourceId: number;
+  sources: IncomeSource[];
   payout?: Income;
   onDelete?: () => void;
   onManageReceipts?: () => void;
+  /** Open with this field focused (Flow 12: resolve a missing amount). */
+  focusField?: string;
 }) {
   const router = useRouter();
   const formId = useId();
   const symbol = useCurrencySymbol();
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const [target, setTarget] = useState(String(sourceId));
   useEffect(() => {
-    if (open) setFiles([]);
-  }, [open]);
+    if (open) {
+      setFiles([]);
+      setTarget(String(payout?.sourceId ?? sourceId));
+    }
+  }, [open, payout, sourceId]);
+  const choices = sources.filter((x) => x.type === "freelance" && (!x.archived || String(x.id) === target));
 
   const today = new Date().toISOString().slice(0, 10);
   const defaultDate = payout?.date ?? (today.startsWith(String(taxYear)) ? today : `${taxYear}-01-01`);
@@ -42,6 +58,7 @@ export function PayoutDialog({
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
+      autoFocusName={focusField}
       title={payout ? "Edit payout" : "Record a payout"}
       subtitle={payout ? `${payout.client} · ${longDate(payout.date)}` : undefined}
       footer={
@@ -59,7 +76,7 @@ export function PayoutDialog({
         className="flex flex-col gap-3"
         onSubmit={async (e) => {
           e.preventDefault();
-          const fields = formFields(e.currentTarget, ["grossAmountNaira", "whtDeductedNaira"]);
+          const fields: Record<string, string> = { ...formFields(e.currentTarget, ["grossAmountNaira", "whtDeductedNaira"]), sourceId: target };
           setBusy(true);
           try {
             if (payout) {
@@ -79,6 +96,18 @@ export function PayoutDialog({
           }
         }}
       >
+        {payout && choices.length > 1 && (
+          <SelectField
+            label="Income source"
+            required
+            value={target}
+            onValueChange={setTarget}
+            options={choices.map((x) => ({ value: String(x.id), label: x.name }))}
+          />
+        )}
+        {payout && target !== String(payout.sourceId) && (
+          <p className="rounded-md bg-action-tint px-3 py-2 text-caption text-action">Its linked expenses move to the new source too.</p>
+        )}
         <FormField label="Date received" required>
           <Input type="date" name="date" required defaultValue={defaultDate} />
         </FormField>

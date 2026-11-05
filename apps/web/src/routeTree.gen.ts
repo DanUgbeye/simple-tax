@@ -22,6 +22,7 @@ import { Route as AppIncomeIndexRouteImport } from './routes/_app/income/index'
 import { Route as AppIncomeIdRouteImport } from './routes/_app/income/$id'
 import { Route as AppSalaryIndexRouteImport } from './routes/_app/salary/index'
 import { Route as AppSalaryIdRouteImport } from './routes/_app/salary/$id'
+import { Route as AppSourcesIdRouteImport } from './routes/_app/sources/$id'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -87,6 +88,11 @@ const AppSalaryIdRoute = AppSalaryIdRouteImport.update({
   path: '/salary/$id',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSourcesIdRoute = AppSourcesIdRouteImport.update({
+  id: '/sources/$id',
+  path: '/sources/$id',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -98,6 +104,7 @@ export interface FileRoutesByFullPath {
   '/expenses/$id': typeof AppExpensesIdRoute
   '/income/$id': typeof AppIncomeIdRoute
   '/salary/$id': typeof AppSalaryIdRoute
+  '/sources/$id': typeof AppSourcesIdRoute
   '/expenses/': typeof AppExpensesIndexRoute
   '/income/': typeof AppIncomeIndexRoute
   '/salary/': typeof AppSalaryIndexRoute
@@ -112,6 +119,7 @@ export interface FileRoutesByTo {
   '/expenses/$id': typeof AppExpensesIdRoute
   '/income/$id': typeof AppIncomeIdRoute
   '/salary/$id': typeof AppSalaryIdRoute
+  '/sources/$id': typeof AppSourcesIdRoute
   '/expenses': typeof AppExpensesIndexRoute
   '/income': typeof AppIncomeIndexRoute
   '/salary': typeof AppSalaryIndexRoute
@@ -128,6 +136,7 @@ export interface FileRoutesById {
   '/_app/expenses/$id': typeof AppExpensesIdRoute
   '/_app/income/$id': typeof AppIncomeIdRoute
   '/_app/salary/$id': typeof AppSalaryIdRoute
+  '/_app/sources/$id': typeof AppSourcesIdRoute
   '/_app/expenses/': typeof AppExpensesIndexRoute
   '/_app/income/': typeof AppIncomeIndexRoute
   '/_app/salary/': typeof AppSalaryIndexRoute
@@ -144,6 +153,7 @@ export interface FileRouteTypes {
     | '/expenses/$id'
     | '/income/$id'
     | '/salary/$id'
+    | '/sources/$id'
     | '/expenses/'
     | '/income/'
     | '/salary/'
@@ -158,6 +168,7 @@ export interface FileRouteTypes {
     | '/expenses/$id'
     | '/income/$id'
     | '/salary/$id'
+    | '/sources/$id'
     | '/expenses'
     | '/income'
     | '/salary'
@@ -173,6 +184,7 @@ export interface FileRouteTypes {
     | '/_app/expenses/$id'
     | '/_app/income/$id'
     | '/_app/salary/$id'
+    | '/_app/sources/$id'
     | '/_app/expenses/'
     | '/_app/income/'
     | '/_app/salary/'
@@ -277,6 +289,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSalaryIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/sources/$id': {
+      id: '/_app/sources/$id'
+      path: '/sources/$id'
+      fullPath: '/sources/$id'
+      preLoaderRoute: typeof AppSourcesIdRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -288,6 +307,7 @@ interface AppRouteChildren {
   AppExpensesIdRoute: typeof AppExpensesIdRoute
   AppIncomeIdRoute: typeof AppIncomeIdRoute
   AppSalaryIdRoute: typeof AppSalaryIdRoute
+  AppSourcesIdRoute: typeof AppSourcesIdRoute
   AppExpensesIndexRoute: typeof AppExpensesIndexRoute
   AppIncomeIndexRoute: typeof AppIncomeIndexRoute
   AppSalaryIndexRoute: typeof AppSalaryIndexRoute
@@ -301,6 +321,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppExpensesIdRoute: AppExpensesIdRoute,
   AppIncomeIdRoute: AppIncomeIdRoute,
   AppSalaryIdRoute: AppSalaryIdRoute,
+  AppSourcesIdRoute: AppSourcesIdRoute,
   AppExpensesIndexRoute: AppExpensesIndexRoute,
   AppIncomeIndexRoute: AppIncomeIndexRoute,
   AppSalaryIndexRoute: AppSalaryIndexRoute,

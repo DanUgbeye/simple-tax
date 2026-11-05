@@ -10,7 +10,7 @@ import { ActionsMenu, ConfirmDelete, useMoney } from "@/components/kit";
 import { errorMessage, longDate, plural } from "@/lib/format";
 import { incomeFields } from "@/lib/records";
 import { useCurrency } from "@/lib/profile-context";
-import { BackLink, Breakdown, CURRENCY_NAMES, DetailCard as Card, DetailFigure, InfoList, MobileActionBar } from "@/components/detail";
+import { Breakdown, SourceBackLink, CURRENCY_NAMES, DetailCard as Card, DetailFigure, InfoList, MobileActionBar } from "@/components/detail";
 
 export const Route = createFileRoute("/_app/income/$id")({
   validateSearch: (search: Record<string, unknown>) => {
@@ -21,19 +21,21 @@ export const Route = createFileRoute("/_app/income/$id")({
   loader: async ({ params }) => {
     const id = Number(params.id);
     const base = await api.call("getIncome", { params: { id } });
-    const [rows, attachments] = await Promise.all([
+    const [rows, attachments, sources] = await Promise.all([
       api.call("listIncome", { params: { year: base.taxYear } }),
       api.call("listAttachments", { query: { incomeId: id } }),
+      api.call("listSources"),
     ]);
     const row = rows.find((r) => r.id === id);
     if (!row) throw notFound();
-    return { row, attachments };
+    return { row, attachments, sources };
   },
   component: PayoutDetails,
 });
 
 function PayoutDetails() {
-  const { row, attachments } = Route.useLoaderData();
+  const { row, attachments, sources } = Route.useLoaderData();
+  const source = sources.find((x) => x.id === row.sourceId);
   const { year } = Route.useSearch();
   const money = useMoney();
   const currency = useCurrency();
@@ -47,7 +49,7 @@ function PayoutDetails() {
 
   return (
     <div className="flex flex-col gap-4 pb-24 md:gap-5 md:pb-0">
-      <BackLink to="/income" label="Side income" year={listYear} />
+      <SourceBackLink sourceId={row.sourceId} label={source?.name ?? "Income"} year={listYear} />
 
       <div className="flex items-center gap-4">
         <div className="min-w-0 flex-1 space-y-1">
@@ -176,6 +178,8 @@ function PayoutDetails() {
         open={modal === "edit"}
         onOpenChange={(o) => !o && setModal(null)}
         taxYear={row.taxYear}
+        sourceId={row.sourceId}
+        sources={sources}
         payout={row}
         onDelete={() => setModal("delete")}
         onManageReceipts={() => setModal("receipts")}
@@ -200,7 +204,7 @@ function PayoutDetails() {
           try {
             await api.call("deleteIncome", { params: { id: row.id } });
             toast.success("Payout deleted", { description: row.client });
-            await navigate({ to: "/income", search: { year: listYear } });
+            await navigate({ to: "/sources/$id", params: { id: String(row.sourceId) }, search: { year: listYear } });
           } catch (err) {
             toast.error("Couldn’t delete payout", { description: errorMessage(err) });
           }

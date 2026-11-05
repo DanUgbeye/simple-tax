@@ -7,10 +7,10 @@ import { CurrentSession, type Session } from "../sessions";
 import { filesOf, upload, validDate } from "./uploads";
 import { attach } from "./income.controller";
 
-type ExpenseFields = { date: string; description: string; vendor: string | null; amountNaira: number; category: string; incomeId: number | null };
+type ExpenseFields = { sourceId: number; date: string; description: string; vendor: string | null; amountNaira: number; category: string; incomeId: number | null };
 
 const data = (b: ExpenseFields) => ({
-  date: validDate(b.date), description: b.description, vendor: b.vendor, amount: toKobo(b.amountNaira), category: b.category, incomeId: b.incomeId,
+  sourceId: b.sourceId, date: validDate(b.date), description: b.description, vendor: b.vendor, amount: toKobo(b.amountNaira), category: b.category, incomeId: b.incomeId,
 });
 
 @Controller()
