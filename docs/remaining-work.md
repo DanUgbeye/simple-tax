@@ -45,8 +45,13 @@ Rules and as-built notes live in `docs/flows-and-ui.md` (v0.3, decisions D13–D
 
 ## Still open
 
-- [ ] **Board rows 04 Side income and 07 Salary** still show the pre-sources screens; row 10 is the
-      current design for both. Retire or relabel them.
+- [x] **Board rows 04 and 07** (2026-11-06): their Side income and Salary list screens (1280 / 834 /
+      390) were deleted; row 10 has the lists. The rows are now "04 PAYOUTS" and "07 PAYSLIPS" and
+      hold the dialogs, details pages, receipts and duplicate check.
+- [ ] **Backdrops in rows 04 and 07** still show the old Side income / Salary page (old nav with
+      Side income + Salary), and the board's Add/Edit payslip dialogs still have Employer and
+      Employment type fields, which the app now takes from the source. Redraw them over the row 10
+      source pages.
 - [ ] **Loss carry-forward** for a freelance source (spec §9 rule 2) — confirm the rule with a tax
       adviser before building.
 
