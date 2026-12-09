@@ -5,7 +5,8 @@
  *   DATA_DIR=/tmp/simpletax-demo PORT=3201 WEB_ORIGINS=http://localhost:3200 node apps/api/dist/main.js
  *   tsx scripts/seed-demo.mts [http://127.0.0.1:3201]
  *
- * Demo profile "Adaeze Okafor", passcode 246810. Test data only.
+ * Demo profiles "Adaeze Okafor" (passcode 246810) and "Tunde Balogun" (passcode 135790).
+ * Test data only.
  */
 const B = process.argv[2] ?? "http://127.0.0.1:3201";
 const PASSCODE = "246810";
@@ -61,4 +62,9 @@ for (const [date, gross] of [["2026-03-07", 100000], ["2026-04-04", 100000], ["2
 await cost(tutoring.id, "2026-03-01", "Textbooks", 75000, { category: "materials" });
 
 await call("POST", "/reliefs", { taxYear: 2026, type: "rent", detail: "Flat in Yaba", amountNaira: 1000000, expenseId: null }, s);
-console.log(`seeded: profile "Adaeze Okafor" with ${3} income sources`);
+// A second profile, for Switch profile and the lock screen's picker.
+const { sessionId: s2 } = await call("POST", "/profiles", {
+  name: "Tunde Balogun", businessName: "Balogun Studio", currency: "NGN", passcode: "135790", recoveryCode: "TUN23-4567A-BCDEF-GHJKM-NPQRS",
+});
+await call("POST", "/sources", { type: "freelance", name: "Balogun Studio", businessName: "Balogun Studio" }, s2);
+console.log(`seeded: "Adaeze Okafor" with 3 income sources, and "Tunde Balogun"`);

@@ -8,21 +8,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getHint, listProfiles, recover, unlock, type Profile, type UnlockResult } from "@/lib/auth";
 import { errorMessage } from "@/lib/format";
+import { AddProfileRow, ProfileRow, initials, profileDetail } from "@/components/profile-row";
 
-export const Route = createFileRoute("/lock")({ component: Lock });
+export const Route = createFileRoute("/lock")({
+  // ?profile=<id> comes from Switch profile: open straight on that profile's passcode.
+  validateSearch: (search: Record<string, unknown>) => (typeof search.profile === "string" ? { profile: search.profile } : {}) as { profile?: string },
+  component: Lock,
+});
 
 type Mode = "picker" | "passcode" | "recovery";
-const SYMBOLS: Record<string, string> = { NGN: "₦", USD: "$", GBP: "£", EUR: "€" };
 const WORDS = ["zero", "one", "two", "three", "four"];
-
-function initials(name: string) {
-  return name
-    .split(" ")
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-}
 
 function Identity({ profile, size = 48, children }: { profile: Profile; size?: number; children?: React.ReactNode }) {
   return (
@@ -31,6 +26,7 @@ function Identity({ profile, size = 48, children }: { profile: Profile; size?: n
         {initials(profile.name)}
       </span>
       <p className="text-caption font-semibold text-ink">{profile.name}</p>
+      <p className="-mt-1.5 text-caption text-muted-foreground">{profileDetail(profile)}</p>
       {children}
     </div>
   );
@@ -43,6 +39,7 @@ function Identity({ profile, size = 48, children }: { profile: Profile; size?: n
  */
 function Lock() {
   const navigate = useNavigate();
+  const { profile: wanted } = Route.useSearch();
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [mode, setMode] = useState<Mode>("picker");
   const [selected, setSelected] = useState<Profile | null>(null);
@@ -61,13 +58,14 @@ function Lock() {
       .then((list) => {
         if (list.length === 0) return navigate({ to: "/setup", replace: true });
         setProfiles(list);
-        if (list.length === 1) {
-          setSelected(list[0] ?? null);
+        const pick = list.find((p) => p.id === wanted) ?? (list.length === 1 ? list[0] : undefined);
+        if (pick) {
+          setSelected(pick);
           setMode("passcode");
         }
       })
       .catch((err) => setError(`Can’t reach SimpleTax’s local service. ${errorMessage(err)}`));
-  }, [navigate]);
+  }, [navigate, wanted]);
 
   useEffect(() => {
     if (!lockedUntil) return;
@@ -124,6 +122,7 @@ function Lock() {
   }
 
   function backToPicker() {
+    if (wanted) void navigate({ to: "/lock", search: {}, replace: true });
     setMode("picker");
     setSelected(null);
     setPasscode("");
@@ -140,34 +139,19 @@ function Lock() {
           <h1 className="text-title font-semibold tracking-[-0.5px] text-ink">Who’s using this?</h1>
           <p className="text-caption text-muted-foreground">Pick a profile, then enter its passcode.</p>
         </div>
-        <div className="flex flex-col">
+        <div className="overflow-hidden rounded-card border border-rule">
           {profiles.map((p) => (
-            <button
+            <ProfileRow
               key={p.id}
-              type="button"
-              onClick={() => {
+              profile={p}
+              onSelect={() => {
                 setSelected(p);
                 setMode("passcode");
               }}
-              className="flex items-center gap-3 border-b border-rule py-3 text-left hover:bg-wash/60"
-            >
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-ink text-caption font-semibold text-paper" aria-hidden>
-                {initials(p.name)}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-control font-medium text-ink">{p.name}</span>
-                <span className="block truncate text-caption text-muted-foreground">
-                  {p.businessName || "Personal"} · {SYMBOLS[p.currency] ?? ""} {p.currency}
-                </span>
-              </span>
-              <AppIcon name="chevron-right" className="text-muted-foreground" />
-            </button>
+            />
           ))}
+          <AddProfileRow onSelect={() => navigate({ to: "/setup" })} />
         </div>
-        <Button variant="outline" onClick={() => navigate({ to: "/setup" })}>
-          <AppIcon name="plus" />
-          Add a profile
-        </Button>
       </AuthLayout>
     );
   }

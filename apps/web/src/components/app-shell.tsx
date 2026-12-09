@@ -7,6 +7,7 @@ import { AppIcon } from "./app-icon";
 import { Logo, LogoMark } from "./logo";
 import { lock } from "@/lib/auth";
 import { ProfileProvider, useProfile } from "@/lib/profile-context";
+import { SwitchProfileDialog } from "./switch-profile-dialog";
 
 /**
  * AppShell (board rows 03–09):
@@ -94,13 +95,23 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 function Identity() {
   const profile = useProfile();
   const signOut = useSignOut();
+  const [switching, setSwitching] = useState(false);
   return (
-    <div className="flex items-center gap-2.5 border-t border-rule p-3">
-      <Avatar />
-      <div className="min-w-0 flex-1 leading-tight">
-        <p className="truncate text-caption font-medium text-ink">{profile?.name ?? "…"}</p>
-        <p className="truncate text-[11px] text-muted-foreground">{profile?.businessName ?? "Personal"}</p>
-      </div>
+    <div className="flex items-center gap-1 border-t border-rule p-2">
+      <button
+        type="button"
+        onClick={() => setSwitching(true)}
+        aria-label={`Switch profile · signed in as ${profile?.name ?? ""}`}
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md p-1 text-left hover:bg-paper"
+      >
+        <Avatar />
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="block truncate text-caption font-medium text-ink">{profile?.name ?? "…"}</span>
+          <span className="block truncate text-[11px] text-muted-foreground">{profile?.businessName ?? "Personal"}</span>
+        </span>
+        <AppIcon name="chevrons-up-down" className="size-3.5 text-muted-foreground" />
+      </button>
+      <SwitchProfileDialog open={switching} onOpenChange={setSwitching} />
       <Tooltip>
         <TooltipTrigger asChild>
           <button
@@ -156,6 +167,7 @@ function RailItem({ to, label, icon }: { to: string; label: string; icon: string
 
 function IconRail() {
   const signOut = useSignOut();
+  const [switching, setSwitching] = useState(false);
   return (
     <div className="flex h-full flex-col items-center gap-2 bg-wash py-3">
       <Link to="/" aria-label="SimpleTax home">
@@ -167,7 +179,16 @@ function IconRail() {
         ))}
       </nav>
       <div className="flex-1" />
-      <Avatar size={28} />
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" onClick={() => setSwitching(true)} className="flex size-10 items-center justify-center rounded-md hover:bg-paper">
+            <Avatar size={28} />
+            <span className="sr-only">Switch profile</span>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="right">Switch profile</TooltipContent>
+      </Tooltip>
+      <SwitchProfileDialog open={switching} onOpenChange={setSwitching} />
       <Tooltip>
         <TooltipTrigger asChild>
           <button

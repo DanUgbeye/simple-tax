@@ -219,7 +219,7 @@ Status: ✅ on board · ◐ partial · ⬜ to design/build.
 25. ✅ **F25 Recovery** — "Forgot passcode?" → recovery code entry → set new passcode (+ optional new hint) → DEK re-wrapped → session starts.
 26. ✅ **F26 Change passcode** — Settings; requires current passcode; re-wraps DEK; optional new hint.
 27. ✅ **F27 Lock** — sidebar/Sheet "Lock now"; **relaunch always locked** (D4).
-28. ✅ **F28 Sign out / Switch profile** — session ends → profile picker.
+28. ✅ **F28 Sign out / Switch profile** — sign out ends the session → profile picker. **Switch profile** (sidebar identity / rail avatar) opens a dialog listing every profile (avatar, name, business · currency; current tagged, others "Passcode") plus "Add a profile"; picking one locks this profile and opens that profile's passcode screen (`/lock?profile=`). The lock screen's picker uses the same rows (`ProfileRow`).
 
 ---
 

@@ -34099,95 +34099,367 @@
                                           "children": [
                                             {
                                               "type": "text",
-                                              "id": "PBguB",
-                                              "name": "Lock current profile before switching",
-                                              "fill": "$secondary",
-                                              "textGrowth": "fixed-width",
-                                              "width": "fill_container",
-                                              "content": "Lock current profile before switching",
-                                              "lineHeight": 1.4,
+                                              "id": "CNKSE",
+                                              "content": "Choose who’s using SimpleTax. This profile locks when you switch.",
                                               "fontFamily": "Inter",
                                               "fontSize": "$type-caption",
-                                              "fontWeight": "normal"
-                                            },
-                                            {
-                                              "type": "ref",
-                                              "id": "kThpe",
-                                              "ref": "wSIch",
-                                              "name": "Adaeze Okafor · Current",
-                                              "width": "fill_container",
-                                              "height": 40,
-                                              "fill": "$paper",
-                                              "stroke": "$rule",
-                                              "strokeWidth": 1,
-                                              "cornerRadius": 6,
-                                              "descendants": {
-                                                "Cy92p": {
-                                                  "content": "Adaeze Okafor · Current",
-                                                  "fill": "$ink",
-                                                  "fontFamily": "Inter",
-                                                  "fontSize": 13,
-                                                  "fontWeight": "500",
-                                                  "lineHeight": 1.4
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "type": "ref",
-                                              "id": "yErwA",
-                                              "ref": "wSIch",
-                                              "name": "Tunde Balogun · Enter passcode",
-                                              "width": "fill_container",
-                                              "height": 40,
-                                              "fill": "$paper",
-                                              "stroke": "$rule",
-                                              "strokeWidth": 1,
-                                              "cornerRadius": 6,
-                                              "descendants": {
-                                                "Cy92p": {
-                                                  "content": "Tunde Balogun · Enter passcode",
-                                                  "fill": "$ink",
-                                                  "fontFamily": "Inter",
-                                                  "fontSize": 13,
-                                                  "fontWeight": "500",
-                                                  "lineHeight": 1.4
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "type": "ref",
-                                              "id": "Qwjpu",
-                                              "ref": "wSIch",
-                                              "name": "Add profile",
-                                              "width": "fill_container",
-                                              "height": 40,
-                                              "fill": "$paper",
-                                              "stroke": "$rule",
-                                              "strokeWidth": 1,
-                                              "cornerRadius": 6,
-                                              "descendants": {
-                                                "Cy92p": {
-                                                  "content": "Add profile",
-                                                  "fill": "$ink",
-                                                  "fontFamily": "Inter",
-                                                  "fontSize": 13,
-                                                  "fontWeight": "500",
-                                                  "lineHeight": 1.4
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "type": "text",
-                                              "id": "zQUBM",
-                                              "name": "Unsaved edits prompt before switching. New profile uses",
+                                              "fontWeight": "normal",
                                               "fill": "$secondary",
-                                              "textGrowth": "fixed-width",
-                                              "width": "fill_container",
-                                              "content": "Unsaved edits prompt before switching. New profile uses its own selected year.",
                                               "lineHeight": 1.4,
-                                              "fontFamily": "Inter",
-                                              "fontSize": "$type-caption",
-                                              "fontWeight": "normal"
+                                              "name": "Description",
+                                              "textGrowth": "fixed-width",
+                                              "width": "fill_container"
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "osTUG",
+                                              "name": "Profile list",
+                                              "width": "fill_container",
+                                              "layout": "vertical",
+                                              "cornerRadius": 8,
+                                              "stroke": "$rule",
+                                              "strokeWidth": 1,
+                                              "clip": true,
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "mJ3bu",
+                                                  "name": "Profile Adaeze Okafor",
+                                                  "width": "fill_container",
+                                                  "height": 56,
+                                                  "padding": [
+                                                    0,
+                                                    12
+                                                  ],
+                                                  "gap": 12,
+                                                  "alignItems": "center",
+                                                  "fill": "$wash",
+                                                  "stroke": "$rule",
+                                                  "strokeWidth": {
+                                                    "bottom": 1
+                                                  },
+                                                  "children": [
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "dgLAK",
+                                                      "name": "Avatar",
+                                                      "width": 36,
+                                                      "height": 36,
+                                                      "cornerRadius": 18,
+                                                      "fill": "$ink",
+                                                      "justifyContent": "center",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "wpWAk",
+                                                          "content": "AO",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": 12,
+                                                          "fontWeight": "600",
+                                                          "fill": "$paper",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Initials"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "2hcE3",
+                                                      "name": "Who",
+                                                      "width": "fill_container",
+                                                      "layout": "vertical",
+                                                      "gap": 2,
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "x6qXo",
+                                                          "content": "Adaeze Okafor",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-control",
+                                                          "fontWeight": "500",
+                                                          "fill": "$ink",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Name"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "0MWp8",
+                                                          "content": "Personal · ₦ NGN",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Detail"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "bLmC3",
+                                                      "name": "Current chip",
+                                                      "height": 24,
+                                                      "padding": [
+                                                        0,
+                                                        8
+                                                      ],
+                                                      "gap": 4,
+                                                      "cornerRadius": 6,
+                                                      "fill": "$action-tint",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "mDM0X",
+                                                          "width": 14,
+                                                          "height": 14,
+                                                          "library": "lucide",
+                                                          "name": "Check",
+                                                          "icon": "check",
+                                                          "fill": "$action"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "ZKp1A",
+                                                          "content": "Current",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "500",
+                                                          "fill": "$action",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Label"
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "A5Itz",
+                                                  "name": "Profile Tunde Balogun",
+                                                  "width": "fill_container",
+                                                  "height": 56,
+                                                  "padding": [
+                                                    0,
+                                                    12
+                                                  ],
+                                                  "gap": 12,
+                                                  "alignItems": "center",
+                                                  "fill": "$paper",
+                                                  "stroke": "$rule",
+                                                  "strokeWidth": {
+                                                    "bottom": 1
+                                                  },
+                                                  "children": [
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "zixV0",
+                                                      "name": "Avatar",
+                                                      "width": 36,
+                                                      "height": 36,
+                                                      "cornerRadius": 18,
+                                                      "fill": "$ink",
+                                                      "justifyContent": "center",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "sNOjJ",
+                                                          "content": "TB",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": 12,
+                                                          "fontWeight": "600",
+                                                          "fill": "$paper",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Initials"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "8DfrH",
+                                                      "name": "Who",
+                                                      "width": "fill_container",
+                                                      "layout": "vertical",
+                                                      "gap": 2,
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "uo3kQ",
+                                                          "content": "Tunde Balogun",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-control",
+                                                          "fontWeight": "500",
+                                                          "fill": "$ink",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Name"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "F8Vwg",
+                                                          "content": "Balogun Studio · ₦ NGN",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Detail"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "AHcMZ",
+                                                      "name": "Passcode hint",
+                                                      "gap": 6,
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "iwMoE",
+                                                          "width": 14,
+                                                          "height": 14,
+                                                          "library": "lucide",
+                                                          "name": "Lock",
+                                                          "icon": "lock",
+                                                          "fill": "$secondary"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "I60t2",
+                                                          "content": "Passcode",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Label"
+                                                        },
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "DwsWP",
+                                                          "width": 16,
+                                                          "height": 16,
+                                                          "library": "lucide",
+                                                          "name": "Chevron",
+                                                          "icon": "chevron-right",
+                                                          "fill": "$secondary"
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "GzkU1",
+                                                  "name": "Add a profile",
+                                                  "width": "fill_container",
+                                                  "height": 56,
+                                                  "padding": [
+                                                    0,
+                                                    12
+                                                  ],
+                                                  "gap": 12,
+                                                  "alignItems": "center",
+                                                  "fill": "$paper",
+                                                  "children": [
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "qbyKV",
+                                                      "name": "Plus",
+                                                      "width": 36,
+                                                      "height": 36,
+                                                      "cornerRadius": 18,
+                                                      "fill": "$action-tint",
+                                                      "justifyContent": "center",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "xPgEr",
+                                                          "width": 16,
+                                                          "height": 16,
+                                                          "library": "lucide",
+                                                          "name": "Plus",
+                                                          "icon": "plus",
+                                                          "fill": "$action"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "uNg2o",
+                                                      "name": "Text",
+                                                      "width": "fill_container",
+                                                      "layout": "vertical",
+                                                      "gap": 2,
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "eM15B",
+                                                          "content": "Add a profile",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-control",
+                                                          "fontWeight": "500",
+                                                          "fill": "$action",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Label"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "ZKBIw",
+                                                          "content": "Its own passcode and records",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Detail"
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "dhvQa",
+                                              "name": "Note",
+                                              "width": "fill_container",
+                                              "gap": 8,
+                                              "padding": [
+                                                8,
+                                                12
+                                              ],
+                                              "cornerRadius": 6,
+                                              "fill": "$wash",
+                                              "children": [
+                                                {
+                                                  "type": "icon",
+                                                  "id": "1WQLp",
+                                                  "width": 14,
+                                                  "height": 14,
+                                                  "library": "lucide",
+                                                  "name": "Info",
+                                                  "icon": "shield-check",
+                                                  "fill": "$secondary"
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "wvM0w",
+                                                  "content": "Each profile’s records stay encrypted under its own passcode; profiles never see each other’s data.",
+                                                  "fontFamily": "Inter",
+                                                  "fontSize": "$type-caption",
+                                                  "fontWeight": "normal",
+                                                  "fill": "$secondary",
+                                                  "lineHeight": 1.4,
+                                                  "name": "Text",
+                                                  "textGrowth": "fixed-width",
+                                                  "width": "fill_container"
+                                                }
+                                              ]
                                             }
                                           ]
                                         },
@@ -35595,95 +35867,367 @@
                                           "children": [
                                             {
                                               "type": "text",
-                                              "id": "YsVwO",
-                                              "name": "Lock current profile before switching",
-                                              "fill": "$secondary",
-                                              "textGrowth": "fixed-width",
-                                              "width": "fill_container",
-                                              "content": "Lock current profile before switching",
-                                              "lineHeight": 1.4,
+                                              "id": "gfzsb",
+                                              "content": "Choose who’s using SimpleTax. This profile locks when you switch.",
                                               "fontFamily": "Inter",
                                               "fontSize": "$type-caption",
-                                              "fontWeight": "normal"
-                                            },
-                                            {
-                                              "type": "ref",
-                                              "id": "jOU4n",
-                                              "ref": "wSIch",
-                                              "name": "Adaeze Okafor · Current",
-                                              "width": "fill_container",
-                                              "height": 40,
-                                              "fill": "$paper",
-                                              "stroke": "$rule",
-                                              "strokeWidth": 1,
-                                              "cornerRadius": 6,
-                                              "descendants": {
-                                                "Cy92p": {
-                                                  "content": "Adaeze Okafor · Current",
-                                                  "fill": "$ink",
-                                                  "fontFamily": "Inter",
-                                                  "fontSize": 13,
-                                                  "fontWeight": "500",
-                                                  "lineHeight": 1.4
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "type": "ref",
-                                              "id": "amzaU",
-                                              "ref": "wSIch",
-                                              "name": "Tunde Balogun · Enter passcode",
-                                              "width": "fill_container",
-                                              "height": 40,
-                                              "fill": "$paper",
-                                              "stroke": "$rule",
-                                              "strokeWidth": 1,
-                                              "cornerRadius": 6,
-                                              "descendants": {
-                                                "Cy92p": {
-                                                  "content": "Tunde Balogun · Enter passcode",
-                                                  "fill": "$ink",
-                                                  "fontFamily": "Inter",
-                                                  "fontSize": 13,
-                                                  "fontWeight": "500",
-                                                  "lineHeight": 1.4
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "type": "ref",
-                                              "id": "sCx0e",
-                                              "ref": "wSIch",
-                                              "name": "Add profile",
-                                              "width": "fill_container",
-                                              "height": 40,
-                                              "fill": "$paper",
-                                              "stroke": "$rule",
-                                              "strokeWidth": 1,
-                                              "cornerRadius": 6,
-                                              "descendants": {
-                                                "Cy92p": {
-                                                  "content": "Add profile",
-                                                  "fill": "$ink",
-                                                  "fontFamily": "Inter",
-                                                  "fontSize": 13,
-                                                  "fontWeight": "500",
-                                                  "lineHeight": 1.4
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "type": "text",
-                                              "id": "Hx8N2",
-                                              "name": "Unsaved edits prompt before switching. New profile uses",
+                                              "fontWeight": "normal",
                                               "fill": "$secondary",
-                                              "textGrowth": "fixed-width",
-                                              "width": "fill_container",
-                                              "content": "Unsaved edits prompt before switching. New profile uses its own selected year.",
                                               "lineHeight": 1.4,
-                                              "fontFamily": "Inter",
-                                              "fontSize": "$type-caption",
-                                              "fontWeight": "normal"
+                                              "name": "Description",
+                                              "textGrowth": "fixed-width",
+                                              "width": "fill_container"
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "nSyN8",
+                                              "name": "Profile list",
+                                              "width": "fill_container",
+                                              "layout": "vertical",
+                                              "cornerRadius": 8,
+                                              "stroke": "$rule",
+                                              "strokeWidth": 1,
+                                              "clip": true,
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "lp1TA",
+                                                  "name": "Profile Adaeze Okafor",
+                                                  "width": "fill_container",
+                                                  "height": 56,
+                                                  "padding": [
+                                                    0,
+                                                    12
+                                                  ],
+                                                  "gap": 12,
+                                                  "alignItems": "center",
+                                                  "fill": "$wash",
+                                                  "stroke": "$rule",
+                                                  "strokeWidth": {
+                                                    "bottom": 1
+                                                  },
+                                                  "children": [
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "WcyrN",
+                                                      "name": "Avatar",
+                                                      "width": 36,
+                                                      "height": 36,
+                                                      "cornerRadius": 18,
+                                                      "fill": "$ink",
+                                                      "justifyContent": "center",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "xLxEU",
+                                                          "content": "AO",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": 12,
+                                                          "fontWeight": "600",
+                                                          "fill": "$paper",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Initials"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "cNJDR",
+                                                      "name": "Who",
+                                                      "width": "fill_container",
+                                                      "layout": "vertical",
+                                                      "gap": 2,
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "vvtgD",
+                                                          "content": "Adaeze Okafor",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-control",
+                                                          "fontWeight": "500",
+                                                          "fill": "$ink",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Name"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "Aolma",
+                                                          "content": "Personal · ₦ NGN",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Detail"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "2zNkG",
+                                                      "name": "Current chip",
+                                                      "height": 24,
+                                                      "padding": [
+                                                        0,
+                                                        8
+                                                      ],
+                                                      "gap": 4,
+                                                      "cornerRadius": 6,
+                                                      "fill": "$action-tint",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "X5cSk",
+                                                          "width": 14,
+                                                          "height": 14,
+                                                          "library": "lucide",
+                                                          "name": "Check",
+                                                          "icon": "check",
+                                                          "fill": "$action"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "DJyl1",
+                                                          "content": "Current",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "500",
+                                                          "fill": "$action",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Label"
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "kh8hp",
+                                                  "name": "Profile Tunde Balogun",
+                                                  "width": "fill_container",
+                                                  "height": 56,
+                                                  "padding": [
+                                                    0,
+                                                    12
+                                                  ],
+                                                  "gap": 12,
+                                                  "alignItems": "center",
+                                                  "fill": "$paper",
+                                                  "stroke": "$rule",
+                                                  "strokeWidth": {
+                                                    "bottom": 1
+                                                  },
+                                                  "children": [
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "fkZhq",
+                                                      "name": "Avatar",
+                                                      "width": 36,
+                                                      "height": 36,
+                                                      "cornerRadius": 18,
+                                                      "fill": "$ink",
+                                                      "justifyContent": "center",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "xNhbg",
+                                                          "content": "TB",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": 12,
+                                                          "fontWeight": "600",
+                                                          "fill": "$paper",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Initials"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "FT4JH",
+                                                      "name": "Who",
+                                                      "width": "fill_container",
+                                                      "layout": "vertical",
+                                                      "gap": 2,
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "pOYhC",
+                                                          "content": "Tunde Balogun",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-control",
+                                                          "fontWeight": "500",
+                                                          "fill": "$ink",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Name"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "ZXnjM",
+                                                          "content": "Balogun Studio · ₦ NGN",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Detail"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "rVUxG",
+                                                      "name": "Passcode hint",
+                                                      "gap": 6,
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "K8RPj",
+                                                          "width": 14,
+                                                          "height": 14,
+                                                          "library": "lucide",
+                                                          "name": "Lock",
+                                                          "icon": "lock",
+                                                          "fill": "$secondary"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "62FTz",
+                                                          "content": "Passcode",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Label"
+                                                        },
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "lNj9F",
+                                                          "width": 16,
+                                                          "height": 16,
+                                                          "library": "lucide",
+                                                          "name": "Chevron",
+                                                          "icon": "chevron-right",
+                                                          "fill": "$secondary"
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "D6h72",
+                                                  "name": "Add a profile",
+                                                  "width": "fill_container",
+                                                  "height": 56,
+                                                  "padding": [
+                                                    0,
+                                                    12
+                                                  ],
+                                                  "gap": 12,
+                                                  "alignItems": "center",
+                                                  "fill": "$paper",
+                                                  "children": [
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "4TFTQ",
+                                                      "name": "Plus",
+                                                      "width": 36,
+                                                      "height": 36,
+                                                      "cornerRadius": 18,
+                                                      "fill": "$action-tint",
+                                                      "justifyContent": "center",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "JMRTK",
+                                                          "width": 16,
+                                                          "height": 16,
+                                                          "library": "lucide",
+                                                          "name": "Plus",
+                                                          "icon": "plus",
+                                                          "fill": "$action"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "1COXS",
+                                                      "name": "Text",
+                                                      "width": "fill_container",
+                                                      "layout": "vertical",
+                                                      "gap": 2,
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "pwE7e",
+                                                          "content": "Add a profile",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-control",
+                                                          "fontWeight": "500",
+                                                          "fill": "$action",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Label"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "WCBef",
+                                                          "content": "Its own passcode and records",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Detail"
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "O0h1K",
+                                              "name": "Note",
+                                              "width": "fill_container",
+                                              "gap": 8,
+                                              "padding": [
+                                                8,
+                                                12
+                                              ],
+                                              "cornerRadius": 6,
+                                              "fill": "$wash",
+                                              "children": [
+                                                {
+                                                  "type": "icon",
+                                                  "id": "ByeQn",
+                                                  "width": 14,
+                                                  "height": 14,
+                                                  "library": "lucide",
+                                                  "name": "Info",
+                                                  "icon": "shield-check",
+                                                  "fill": "$secondary"
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "96FGE",
+                                                  "content": "Each profile’s records stay encrypted under its own passcode; profiles never see each other’s data.",
+                                                  "fontFamily": "Inter",
+                                                  "fontSize": "$type-caption",
+                                                  "fontWeight": "normal",
+                                                  "fill": "$secondary",
+                                                  "lineHeight": 1.4,
+                                                  "name": "Text",
+                                                  "textGrowth": "fixed-width",
+                                                  "width": "fill_container"
+                                                }
+                                              ]
                                             }
                                           ]
                                         },
@@ -36782,95 +37326,367 @@
                                           "children": [
                                             {
                                               "type": "text",
-                                              "id": "Vutwh",
-                                              "name": "Lock current profile before switching",
-                                              "fill": "$secondary",
-                                              "textGrowth": "fixed-width",
-                                              "width": "fill_container",
-                                              "content": "Lock current profile before switching",
-                                              "lineHeight": 1.4,
+                                              "id": "z5x8o",
+                                              "content": "Choose who’s using SimpleTax. This profile locks when you switch.",
                                               "fontFamily": "Inter",
                                               "fontSize": "$type-caption",
-                                              "fontWeight": "normal"
-                                            },
-                                            {
-                                              "type": "ref",
-                                              "id": "TOeat",
-                                              "ref": "f4gv3",
-                                              "name": "Adaeze Okafor · Current",
-                                              "width": "fill_container",
-                                              "height": 44,
-                                              "fill": "$paper",
-                                              "stroke": "$rule",
-                                              "strokeWidth": 1,
-                                              "cornerRadius": 6,
-                                              "descendants": {
-                                                "V5DGJV": {
-                                                  "content": "Adaeze Okafor · Current",
-                                                  "fill": "$ink",
-                                                  "fontFamily": "Inter",
-                                                  "fontSize": 13,
-                                                  "fontWeight": "500",
-                                                  "lineHeight": 1.4
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "type": "ref",
-                                              "id": "H2EVi",
-                                              "ref": "f4gv3",
-                                              "name": "Tunde Balogun · Enter passcode",
-                                              "width": "fill_container",
-                                              "height": 44,
-                                              "fill": "$paper",
-                                              "stroke": "$rule",
-                                              "strokeWidth": 1,
-                                              "cornerRadius": 6,
-                                              "descendants": {
-                                                "V5DGJV": {
-                                                  "content": "Tunde Balogun · Enter passcode",
-                                                  "fill": "$ink",
-                                                  "fontFamily": "Inter",
-                                                  "fontSize": 13,
-                                                  "fontWeight": "500",
-                                                  "lineHeight": 1.4
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "type": "ref",
-                                              "id": "i3re4",
-                                              "ref": "f4gv3",
-                                              "name": "Add profile",
-                                              "width": "fill_container",
-                                              "height": 44,
-                                              "fill": "$paper",
-                                              "stroke": "$rule",
-                                              "strokeWidth": 1,
-                                              "cornerRadius": 6,
-                                              "descendants": {
-                                                "V5DGJV": {
-                                                  "content": "Add profile",
-                                                  "fill": "$ink",
-                                                  "fontFamily": "Inter",
-                                                  "fontSize": 13,
-                                                  "fontWeight": "500",
-                                                  "lineHeight": 1.4
-                                                }
-                                              }
-                                            },
-                                            {
-                                              "type": "text",
-                                              "id": "P6VnO8",
-                                              "name": "Unsaved edits prompt before switching. New profile uses",
+                                              "fontWeight": "normal",
                                               "fill": "$secondary",
-                                              "textGrowth": "fixed-width",
-                                              "width": "fill_container",
-                                              "content": "Unsaved edits prompt before switching. New profile uses its own selected year.",
                                               "lineHeight": 1.4,
-                                              "fontFamily": "Inter",
-                                              "fontSize": "$type-caption",
-                                              "fontWeight": "normal"
+                                              "name": "Description",
+                                              "textGrowth": "fixed-width",
+                                              "width": "fill_container"
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "5aGp4",
+                                              "name": "Profile list",
+                                              "width": "fill_container",
+                                              "layout": "vertical",
+                                              "cornerRadius": 8,
+                                              "stroke": "$rule",
+                                              "strokeWidth": 1,
+                                              "clip": true,
+                                              "children": [
+                                                {
+                                                  "type": "frame",
+                                                  "id": "cJhBQ",
+                                                  "name": "Profile Adaeze Okafor",
+                                                  "width": "fill_container",
+                                                  "height": 64,
+                                                  "padding": [
+                                                    0,
+                                                    12
+                                                  ],
+                                                  "gap": 12,
+                                                  "alignItems": "center",
+                                                  "fill": "$wash",
+                                                  "stroke": "$rule",
+                                                  "strokeWidth": {
+                                                    "bottom": 1
+                                                  },
+                                                  "children": [
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "3fztY",
+                                                      "name": "Avatar",
+                                                      "width": 36,
+                                                      "height": 36,
+                                                      "cornerRadius": 18,
+                                                      "fill": "$ink",
+                                                      "justifyContent": "center",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "l4Yi9",
+                                                          "content": "AO",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": 12,
+                                                          "fontWeight": "600",
+                                                          "fill": "$paper",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Initials"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "CsFGs",
+                                                      "name": "Who",
+                                                      "width": "fill_container",
+                                                      "layout": "vertical",
+                                                      "gap": 2,
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "cdbhi",
+                                                          "content": "Adaeze Okafor",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-control",
+                                                          "fontWeight": "500",
+                                                          "fill": "$ink",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Name"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "0fS9h",
+                                                          "content": "Personal · ₦ NGN",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Detail"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "E6ShP",
+                                                      "name": "Current chip",
+                                                      "height": 24,
+                                                      "padding": [
+                                                        0,
+                                                        8
+                                                      ],
+                                                      "gap": 4,
+                                                      "cornerRadius": 6,
+                                                      "fill": "$action-tint",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "AqiAw",
+                                                          "width": 14,
+                                                          "height": 14,
+                                                          "library": "lucide",
+                                                          "name": "Check",
+                                                          "icon": "check",
+                                                          "fill": "$action"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "HIGc6",
+                                                          "content": "Current",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "500",
+                                                          "fill": "$action",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Label"
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "XJDDp",
+                                                  "name": "Profile Tunde Balogun",
+                                                  "width": "fill_container",
+                                                  "height": 64,
+                                                  "padding": [
+                                                    0,
+                                                    12
+                                                  ],
+                                                  "gap": 12,
+                                                  "alignItems": "center",
+                                                  "fill": "$paper",
+                                                  "stroke": "$rule",
+                                                  "strokeWidth": {
+                                                    "bottom": 1
+                                                  },
+                                                  "children": [
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "PN4JF",
+                                                      "name": "Avatar",
+                                                      "width": 36,
+                                                      "height": 36,
+                                                      "cornerRadius": 18,
+                                                      "fill": "$ink",
+                                                      "justifyContent": "center",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "vrCI1",
+                                                          "content": "TB",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": 12,
+                                                          "fontWeight": "600",
+                                                          "fill": "$paper",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Initials"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "G2IjW",
+                                                      "name": "Who",
+                                                      "width": "fill_container",
+                                                      "layout": "vertical",
+                                                      "gap": 2,
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "U8WYv",
+                                                          "content": "Tunde Balogun",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-control",
+                                                          "fontWeight": "500",
+                                                          "fill": "$ink",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Name"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "hfiT2",
+                                                          "content": "Balogun Studio · ₦ NGN",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Detail"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "kkFMF",
+                                                      "name": "Passcode hint",
+                                                      "gap": 6,
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "W3WDr",
+                                                          "width": 14,
+                                                          "height": 14,
+                                                          "library": "lucide",
+                                                          "name": "Lock",
+                                                          "icon": "lock",
+                                                          "fill": "$secondary"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "cdCUq",
+                                                          "content": "Passcode",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Label"
+                                                        },
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "n7Be0",
+                                                          "width": 16,
+                                                          "height": 16,
+                                                          "library": "lucide",
+                                                          "name": "Chevron",
+                                                          "icon": "chevron-right",
+                                                          "fill": "$secondary"
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "frame",
+                                                  "id": "1FtdC",
+                                                  "name": "Add a profile",
+                                                  "width": "fill_container",
+                                                  "height": 64,
+                                                  "padding": [
+                                                    0,
+                                                    12
+                                                  ],
+                                                  "gap": 12,
+                                                  "alignItems": "center",
+                                                  "fill": "$paper",
+                                                  "children": [
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "M7PTp",
+                                                      "name": "Plus",
+                                                      "width": 36,
+                                                      "height": 36,
+                                                      "cornerRadius": 18,
+                                                      "fill": "$action-tint",
+                                                      "justifyContent": "center",
+                                                      "alignItems": "center",
+                                                      "children": [
+                                                        {
+                                                          "type": "icon",
+                                                          "id": "cvcFS",
+                                                          "width": 16,
+                                                          "height": 16,
+                                                          "library": "lucide",
+                                                          "name": "Plus",
+                                                          "icon": "plus",
+                                                          "fill": "$action"
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "type": "frame",
+                                                      "id": "1mcEB",
+                                                      "name": "Text",
+                                                      "width": "fill_container",
+                                                      "layout": "vertical",
+                                                      "gap": 2,
+                                                      "children": [
+                                                        {
+                                                          "type": "text",
+                                                          "id": "Ouoyh",
+                                                          "content": "Add a profile",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-control",
+                                                          "fontWeight": "500",
+                                                          "fill": "$action",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Label"
+                                                        },
+                                                        {
+                                                          "type": "text",
+                                                          "id": "rU7dm",
+                                                          "content": "Its own passcode and records",
+                                                          "fontFamily": "Inter",
+                                                          "fontSize": "$type-caption",
+                                                          "fontWeight": "normal",
+                                                          "fill": "$secondary",
+                                                          "lineHeight": 1.4,
+                                                          "name": "Detail"
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "type": "frame",
+                                              "id": "3BYfk",
+                                              "name": "Note",
+                                              "width": "fill_container",
+                                              "gap": 8,
+                                              "padding": [
+                                                8,
+                                                12
+                                              ],
+                                              "cornerRadius": 6,
+                                              "fill": "$wash",
+                                              "children": [
+                                                {
+                                                  "type": "icon",
+                                                  "id": "IlBjW",
+                                                  "width": 14,
+                                                  "height": 14,
+                                                  "library": "lucide",
+                                                  "name": "Info",
+                                                  "icon": "shield-check",
+                                                  "fill": "$secondary"
+                                                },
+                                                {
+                                                  "type": "text",
+                                                  "id": "CHczv",
+                                                  "content": "Each profile’s records stay encrypted under its own passcode; profiles never see each other’s data.",
+                                                  "fontFamily": "Inter",
+                                                  "fontSize": "$type-caption",
+                                                  "fontWeight": "normal",
+                                                  "fill": "$secondary",
+                                                  "lineHeight": 1.4,
+                                                  "name": "Text",
+                                                  "textGrowth": "fixed-width",
+                                                  "width": "fill_container"
+                                                }
+                                              ]
                                             }
                                           ]
                                         },
