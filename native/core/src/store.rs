@@ -46,7 +46,7 @@ fn valid_passcode(p: &str) -> Result<(), CoreError> {
     if p.len() == 6 && p.bytes().all(|b| b.is_ascii_digit()) {
         Ok(())
     } else {
-        Err(CoreError::Invalid { message: "The passcode is 6 digits.".into() })
+        Err(CoreError::Invalid { reason: "The passcode is 6 digits.".into() })
     }
 }
 
@@ -77,7 +77,7 @@ impl Vault {
         valid_passcode(&passcode)?;
         let name = name.trim().to_string();
         if name.is_empty() {
-            return Err(CoreError::Invalid { message: "Add a name.".into() });
+            return Err(CoreError::Invalid { reason: "Add a name.".into() });
         }
         let id = crypto::random::<8>().iter().map(|b| format!("{b:02x}")).collect::<String>();
         let salt = crypto::random::<SALT_LEN>();
@@ -133,7 +133,7 @@ impl Session {
     }
 
     fn seal<T: Serialize>(&self, kind: &str, rec: &T) -> Result<Vec<u8>, CoreError> {
-        let json = serde_json::to_vec(rec).map_err(|e| CoreError::Invalid { message: e.to_string() })?;
+        let json = serde_json::to_vec(rec).map_err(|e| CoreError::Invalid { reason: e.to_string() })?;
         Ok(crypto::seal(&self.key, &self.aad(kind), &json))
     }
 
@@ -200,7 +200,7 @@ impl Session {
     }
 
     fn year_of(date: &str) -> Result<i32, CoreError> {
-        tax_year_of(date).ok_or_else(|| CoreError::Invalid { message: format!("'{date}' is not a date like 2026-09-24.") })
+        tax_year_of(date).ok_or_else(|| CoreError::Invalid { reason: format!("'{date}' is not a date like 2026-09-24.") })
     }
 
     fn check_source(&self, id: i64) -> Result<Source, CoreError> {
@@ -222,7 +222,7 @@ impl Session {
 
     pub fn save_source(&self, source: Source) -> Result<Source, CoreError> {
         if source.name.trim().is_empty() {
-            return Err(CoreError::Invalid { message: "Add a name.".into() });
+            return Err(CoreError::Invalid { reason: "Add a name.".into() });
         }
         let id = self.put(SOURCE, source.id, None, None, &source)?;
         Ok(Source { id, ..source })
@@ -232,7 +232,7 @@ impl Session {
     pub fn delete_source(&self, id: i64) -> Result<(), CoreError> {
         let used: i64 = lock(&self.db).query_row("SELECT COUNT(*) FROM records WHERE profile_id = ?1 AND source_id = ?2", params![self.profile.id, id], |r| r.get(0))?;
         if used > 0 {
-            return Err(CoreError::Invalid { message: "This source has records. Archive it instead.".into() });
+            return Err(CoreError::Invalid { reason: "This source has records. Archive it instead.".into() });
         }
         self.remove(SOURCE, id)
     }
@@ -245,7 +245,7 @@ impl Session {
 
     pub fn save_payslip(&self, p: Payslip) -> Result<Payslip, CoreError> {
         if self.check_source(p.source_id)?.kind != SourceKind::Salaried {
-            return Err(CoreError::Invalid { message: "Payslips belong to a salaried source.".into() });
+            return Err(CoreError::Invalid { reason: "Payslips belong to a salaried source.".into() });
         }
         let id = self.put(PAYSLIP, p.id, Some(p.tax_year), Some(p.source_id), &p)?;
         Ok(Payslip { id, ..p })
@@ -265,7 +265,7 @@ impl Session {
 
     pub fn save_payout(&self, p: Payout) -> Result<Payout, CoreError> {
         if self.check_source(p.source_id)?.kind != SourceKind::Freelance {
-            return Err(CoreError::Invalid { message: "Payouts belong to a freelance source.".into() });
+            return Err(CoreError::Invalid { reason: "Payouts belong to a freelance source.".into() });
         }
         let id = self.put(PAYOUT, p.id, Some(Self::year_of(&p.date)?), Some(p.source_id), &p)?;
         Ok(Payout { id, ..p })
@@ -298,12 +298,12 @@ impl Session {
     pub fn save_expense(&self, e: Expense) -> Result<Expense, CoreError> {
         self.check_source(e.source_id)?;
         if e.description.trim().is_empty() {
-            return Err(CoreError::Invalid { message: "Say what the cost was for.".into() });
+            return Err(CoreError::Invalid { reason: "Say what the cost was for.".into() });
         }
         if let Some(p) = e.payout_id {
             let payout: Payout = self.one(PAYOUT, p, |s: &mut Payout, id| s.id = id)?;
             if payout.source_id != e.source_id {
-                return Err(CoreError::Invalid { message: "A linked payout must be from the same source.".into() });
+                return Err(CoreError::Invalid { reason: "A linked payout must be from the same source.".into() });
             }
         }
         let id = self.put(EXPENSE, e.id, Some(Self::year_of(&e.date)?), Some(e.source_id), &e)?;

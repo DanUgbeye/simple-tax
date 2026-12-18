@@ -19,23 +19,23 @@ pub use tax::{allocate, compute_tax, BandCharge, FreelanceInput, TaxInputs, TaxR
 uniffi::setup_scaffolding!();
 
 #[derive(Debug, thiserror::Error)]
-#[cfg_attr(feature = "ffi", derive(uniffi::Error))]
+#[cfg_attr(feature = "ffi", derive(uniffi::Error), uniffi(flat_error))]
 pub enum CoreError {
     #[error("That passcode isn't right.")]
     WrongPasscode,
     #[error("Not found.")]
     NotFound,
-    #[error("{message}")]
-    Invalid { message: String },
+    #[error("{reason}")]
+    Invalid { reason: String },
     #[error("Stored data couldn't be read.")]
     Corrupt,
-    #[error("Storage error: {message}")]
-    Storage { message: String },
+    #[error("Storage error: {reason}")]
+    Storage { reason: String },
 }
 
 impl From<rusqlite::Error> for CoreError {
     fn from(e: rusqlite::Error) -> Self {
-        CoreError::Storage { message: e.to_string() }
+        CoreError::Storage { reason: e.to_string() }
     }
 }
 

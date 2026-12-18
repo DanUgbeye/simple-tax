@@ -31,3 +31,25 @@ SIMPLETAX_DEMO=1 simpletax
 cargo test --release            # tax parity with the TS engine + storage encryption
 cargo run --release -p simpletax-core --example bench
 ```
+
+## Swift and Kotlin (UniFFI)
+
+`ffi/` builds the core as one native library (`libsimpletax_ffi`) and generates
+the bindings in `ffi/bindings/` (`SimpleTaxCore.swift`, `ng.simpletax.core`).
+
+```sh
+cargo build --release -p simpletax-ffi
+cargo run -p simpletax-ffi --bin uniffi-bindgen -- generate \
+  --library target/debug/libsimpletax_ffi.so --language swift --out-dir ffi/bindings/swift
+```
+
+Both bindings are tested against the real core (seed demo data, check the tax,
+save an expense, refuse a wrong passcode):
+
+```sh
+ffi/tests/swift/run.sh                       # needs swiftc
+(cd ffi/tests/kotlin && gradle run)          # JVM + JNA
+```
+
+iOS/macOS link `libsimpletax_ffi.a` (build an XCFramework on a Mac); Android
+loads `libsimpletax_ffi.so` built with the NDK (`cargo ndk`).
