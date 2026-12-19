@@ -31,11 +31,17 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -76,27 +82,8 @@ private val TABS: List<Triple<Tab, String, ImageVector>> = listOf(
 @Composable
 fun MainScreen(model: AppModel, s: Session) {
     BackHandler(enabled = model.stack.isNotEmpty()) { model.pop() }
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                for ((tab, label, icon) in TABS) {
-                    NavigationBarItem(
-                        selected = model.tab == tab,
-                        onClick = { model.select(tab) },
-                        icon = { Icon(icon, contentDescription = null) },
-                        label = { Text(label, fontSize = 11.sp) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                        ),
-                    )
-                }
-            }
-        },
-    ) { pad ->
-        Box(Modifier.padding(pad)) {
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
             when (val r = model.stack.lastOrNull()) {
                 is Route.Source -> SourceScreen(model, s, r.id)
                 is Route.Payout -> PayoutScreen(model, s, r.id)
@@ -110,8 +97,42 @@ fun MainScreen(model: AppModel, s: Session) {
                 }
             }
         }
+        FloatingTabBar(model, Modifier.align(Alignment.BottomCenter))
     }
     model.draft?.let { draft -> NewExpenseSheet(model, s, draft) { model.draft = null } }
+}
+
+/** Height the floating bar takes, so pages can scroll their last row clear of it. */
+val TAB_BAR_SPACE = 96.dp
+
+/** The tab bar as a floating pill above the content, as in current iOS and Android apps. */
+@Composable
+fun FloatingTabBar(model: AppModel, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(32.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+        shadowElevation = 14.dp,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(Modifier.padding(6.dp)) {
+            for ((tab, label, icon) in TABS) {
+                val selected = model.tab == tab
+                val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(26.dp))
+                        .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        // Tapping the open tab again goes back to its first page.
+                        .clickable(role = Role.Tab) { model.select(tab) }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                    Text(label, fontSize = 11.sp, color = tint, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                }
+            }
+        }
+    }
 }
 
 /** A scrolling page with the large title, as in the design. */
@@ -124,7 +145,7 @@ fun Page(
     actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = TAB_BAR_SPACE + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
         item {
             Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (back != null) {
