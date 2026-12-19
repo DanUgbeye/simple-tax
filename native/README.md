@@ -8,6 +8,7 @@ One Rust core, a native UI per platform.
 | `gtk/` | Linux app (GTK4 + libadwaita). Ships as a `.deb`. |
 | `ffi/` | The core as one native library + generated Swift/Kotlin bindings (UniFFI). |
 | `android/` | Android app (Jetpack Compose). |
+| `apple/` | iOS app (SwiftUI). |
 
 ## Linux `.deb`
 
@@ -69,3 +70,21 @@ cd native/android
 
 The APK is in `app/build/outputs/apk/release/`. Screens render on the real
 core with the example data; the images are in `app/src/test/snapshots/images/`.
+
+## iOS
+
+On a Mac with Xcode 15+, rustup and [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+
+```sh
+cd native/apple
+./build-xcframework.sh     # the core for iPhone + simulator → build/SimpleTaxCoreFFI.xcframework
+xcodegen                   # → SimpleTax.xcodeproj
+open SimpleTax.xcodeproj   # run; tick "-demo" in the scheme for the example profile
+```
+
+The app's model layer (navigation, unlock, the expenses list, the share text)
+has no SwiftUI in it and is tested against the real core on any machine:
+
+```sh
+apple/Tests/linux/run.sh
+```

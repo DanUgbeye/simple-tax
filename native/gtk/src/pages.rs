@@ -531,13 +531,13 @@ impl App {
         let m = money(d.net, &self.currency, false, false);
         m.set_margin_top(6);
         head.append(&m);
-        let l = label("kept after tax deducted and linked costs", &["dim-label"]);
+        let l = label("kept after the costs linked to this job", &["dim-label"]);
         l.set_margin_bottom(10);
         head.append(&l);
-        head.append(&line("Paid by client", &self.money_str(p.gross_amount), false));
-        head.append(&line("WHT deducted", &format!("−{}", self.money_str(p.wht_deducted)), false));
-        head.append(&line("Linked costs", &format!("−{}", self.money_str(d.linked_total)), false));
-        head.append(&line("Net", &self.money_str(d.net), true));
+        head.append(&line("Gross received", &self.money_str(p.gross_amount), false));
+        head.append(&line("Linked job costs", &format!("−{}", self.money_str(d.linked_total)), false));
+        head.append(&line("Net kept", &self.money_str(d.net), true));
+        head.append(&line("Withholding credit (offsets your tax bill, not subtracted)", &self.money_str(p.wht_deducted), false));
         body.append(&head);
         if let Some(desc) = &p.description {
             body.append(&label(desc, &["dim-label"]));
