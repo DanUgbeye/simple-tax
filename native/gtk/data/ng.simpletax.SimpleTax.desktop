@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=SimpleTax
+Comment=Your income, costs and estimated tax, kept on this device
+Exec=simpletax
+Icon=ng.simpletax.SimpleTax
+Terminal=false
+Categories=Office;Finance;
+Keywords=tax;income;expenses;receipts;nigeria;
+StartupNotify=true
