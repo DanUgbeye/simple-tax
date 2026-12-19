@@ -1,0 +1,7 @@
+[bindings.swift]
+module_name = "SimpleTaxCore"
+ffi_module_name = "SimpleTaxCoreFFI"
+
+[bindings.kotlin]
+package_name = "ng.simpletax.core"
+cdylib_name = "simpletax_ffi"

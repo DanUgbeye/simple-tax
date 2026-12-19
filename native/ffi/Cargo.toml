@@ -1,0 +1,20 @@
+[package]
+name = "simpletax-ffi"
+description = "The shared core as one native library, with Swift and Kotlin bindings (UniFFI)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "simpletax_ffi"
+# cdylib: Android (.so) and bindgen; staticlib: iOS/macOS (XCFramework).
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+simpletax-core = { path = "../core", features = ["ffi"] }
+uniffi = { version = "0.33", features = ["cli"] }
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
