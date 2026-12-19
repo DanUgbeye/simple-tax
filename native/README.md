@@ -6,6 +6,8 @@ One Rust core, a native UI per platform.
 | --- | --- |
 | `core/` | Tax engine, records, encrypted SQLite storage. Shared by every app. |
 | `gtk/` | Linux app (GTK4 + libadwaita). Ships as a `.deb`. |
+| `ffi/` | The core as one native library + generated Swift/Kotlin bindings (UniFFI). |
+| `android/` | Android app (Jetpack Compose). |
 
 ## Linux `.deb`
 
@@ -48,8 +50,22 @@ save an expense, refuse a wrong passcode):
 
 ```sh
 ffi/tests/swift/run.sh                       # needs swiftc
-(cd ffi/tests/kotlin && gradle run)          # JVM + JNA
+(cd android && ./gradlew testDebugUnitTest)  # Kotlin, on this machine's JVM
 ```
 
 iOS/macOS link `libsimpletax_ffi.a` (build an XCFramework on a Mac); Android
 loads `libsimpletax_ffi.so` built with the NDK (`cargo ndk`).
+
+## Android
+
+Needs the Android SDK (platform 35) and NDK 27, plus `cargo install cargo-ndk`
+and `rustup target add aarch64-linux-android x86_64-linux-android`.
+
+```sh
+cd native/android
+./gradlew assembleRelease        # builds the core for arm64 + x86_64, then the APK
+./gradlew verifyPaparazziDebug   # screenshot tests (recordPaparazziDebug to update)
+```
+
+The APK is in `app/build/outputs/apk/release/`. Screens render on the real
+core with the example data; the images are in `app/src/test/snapshots/images/`.
