@@ -46,13 +46,6 @@ fileprivate extension ForeignBytes {
             data: rawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
         )
     }
-
-    init(mutableRawBufferPointer: UnsafeMutableRawBufferPointer) {
-        self.init(
-            len: Int32(mutableRawBufferPointer.count),
-            data: mutableRawBufferPointer.baseAddress?.assumingMemoryBound(to: UInt8.self)
-        )
-    }
 }
 
 // Converter for `&[u8]` / `[ByRef] bytes` arguments.
@@ -91,21 +84,6 @@ fileprivate enum FfiConverterByRefBytes: FfiConverter {
 
     static func write(_ value: Data, into buf: inout [UInt8]) {
         fatalError("ByRef bytes cannot be written to a buffer: zero-copy &[u8] is only supported in argument position, not nested in records/options/etc.")
-    }
-}
-
-// Converter for `&mut [u8]` / `[ByMutRef] bytes` arguments.
-//
-// Zero-copy and foreign -> Rust only, like `FfiConverterByRefBytes`, but the
-// buffer is writable: Rust's writes through the pointer land directly in the
-// caller's `Data`. The scope-bound `lower(_:_body:)` takes the `Data` `inout`
-// and runs the full FFI call inside `withUnsafeMutableBytes`, whose pointer is
-// only valid for the closure's duration.
-fileprivate enum FfiConverterByMutRefBytes {
-    static func lower<R>(_ value: inout Data, _ body: (ForeignBytes) throws -> R) rethrows -> R {
-        return try value.withUnsafeMutableBytes { rawBuf in
-            try body(ForeignBytes(mutableRawBufferPointer: rawBuf))
-        }
     }
 }
 
@@ -987,7 +965,7 @@ public func FfiConverterTypeSession_lift(_ handle: UInt64) throws -> Session {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeSession_lower(_ value: Session) -> UInt64 {
+public func FfiConverterTypeSession_lower(_ value: Session) -> UInt64 {
     return FfiConverterTypeSession.lower(value)
 }
 
@@ -1166,7 +1144,7 @@ public func FfiConverterTypeVault_lift(_ handle: UInt64) throws -> Vault {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeVault_lower(_ value: Vault) -> UInt64 {
+public func FfiConverterTypeVault_lower(_ value: Vault) -> UInt64 {
     return FfiConverterTypeVault.lower(value)
 }
 
@@ -1230,7 +1208,7 @@ public func FfiConverterTypeBandCharge_lift(_ buf: RustBuffer) throws -> BandCha
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeBandCharge_lower(_ value: BandCharge) -> RustBuffer {
+public func FfiConverterTypeBandCharge_lower(_ value: BandCharge) -> RustBuffer {
     return FfiConverterTypeBandCharge.lower(value)
 }
 
@@ -1314,7 +1292,7 @@ public func FfiConverterTypeExpense_lift(_ buf: RustBuffer) throws -> Expense {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeExpense_lower(_ value: Expense) -> RustBuffer {
+public func FfiConverterTypeExpense_lower(_ value: Expense) -> RustBuffer {
     return FfiConverterTypeExpense.lower(value)
 }
 
@@ -1371,7 +1349,7 @@ public func FfiConverterTypeFreelanceInput_lift(_ buf: RustBuffer) throws -> Fre
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeFreelanceInput_lower(_ value: FreelanceInput) -> RustBuffer {
+public func FfiConverterTypeFreelanceInput_lower(_ value: FreelanceInput) -> RustBuffer {
     return FfiConverterTypeFreelanceInput.lower(value)
 }
 
@@ -1436,7 +1414,7 @@ public func FfiConverterTypeMoneyParts_lift(_ buf: RustBuffer) throws -> MoneyPa
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeMoneyParts_lower(_ value: MoneyParts) -> RustBuffer {
+public func FfiConverterTypeMoneyParts_lower(_ value: MoneyParts) -> RustBuffer {
     return FfiConverterTypeMoneyParts.lower(value)
 }
 
@@ -1513,7 +1491,7 @@ public func FfiConverterTypePayout_lift(_ buf: RustBuffer) throws -> Payout {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypePayout_lower(_ value: Payout) -> RustBuffer {
+public func FfiConverterTypePayout_lower(_ value: Payout) -> RustBuffer {
     return FfiConverterTypePayout.lower(value)
 }
 
@@ -1578,7 +1556,7 @@ public func FfiConverterTypePayoutDetail_lift(_ buf: RustBuffer) throws -> Payou
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypePayoutDetail_lower(_ value: PayoutDetail) -> RustBuffer {
+public func FfiConverterTypePayoutDetail_lower(_ value: PayoutDetail) -> RustBuffer {
     return FfiConverterTypePayoutDetail.lower(value)
 }
 
@@ -1663,7 +1641,7 @@ public func FfiConverterTypePayslip_lift(_ buf: RustBuffer) throws -> Payslip {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypePayslip_lower(_ value: Payslip) -> RustBuffer {
+public func FfiConverterTypePayslip_lower(_ value: Payslip) -> RustBuffer {
     return FfiConverterTypePayslip.lower(value)
 }
 
@@ -1724,7 +1702,7 @@ public func FfiConverterTypeProfile_lift(_ buf: RustBuffer) throws -> Profile {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeProfile_lower(_ value: Profile) -> RustBuffer {
+public func FfiConverterTypeProfile_lower(_ value: Profile) -> RustBuffer {
     return FfiConverterTypeProfile.lower(value)
 }
 
@@ -1790,7 +1768,7 @@ public func FfiConverterTypeRelief_lift(_ buf: RustBuffer) throws -> Relief {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeRelief_lower(_ value: Relief) -> RustBuffer {
+public func FfiConverterTypeRelief_lower(_ value: Relief) -> RustBuffer {
     return FfiConverterTypeRelief.lower(value)
 }
 
@@ -1865,7 +1843,7 @@ public func FfiConverterTypeSource_lift(_ buf: RustBuffer) throws -> Source {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeSource_lower(_ value: Source) -> RustBuffer {
+public func FfiConverterTypeSource_lower(_ value: Source) -> RustBuffer {
     return FfiConverterTypeSource.lower(value)
 }
 
@@ -1972,7 +1950,7 @@ public func FfiConverterTypeSourceYear_lift(_ buf: RustBuffer) throws -> SourceY
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeSourceYear_lower(_ value: SourceYear) -> RustBuffer {
+public func FfiConverterTypeSourceYear_lower(_ value: SourceYear) -> RustBuffer {
     return FfiConverterTypeSourceYear.lower(value)
 }
 
@@ -2056,7 +2034,7 @@ public func FfiConverterTypeSummary_lift(_ buf: RustBuffer) throws -> Summary {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeSummary_lower(_ value: Summary) -> RustBuffer {
+public func FfiConverterTypeSummary_lower(_ value: Summary) -> RustBuffer {
     return FfiConverterTypeSummary.lower(value)
 }
 
@@ -2164,7 +2142,7 @@ public func FfiConverterTypeTaxInputs_lift(_ buf: RustBuffer) throws -> TaxInput
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeTaxInputs_lower(_ value: TaxInputs) -> RustBuffer {
+public func FfiConverterTypeTaxInputs_lower(_ value: TaxInputs) -> RustBuffer {
     return FfiConverterTypeTaxInputs.lower(value)
 }
 
@@ -2302,7 +2280,7 @@ public func FfiConverterTypeTaxResult_lift(_ buf: RustBuffer) throws -> TaxResul
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeTaxResult_lower(_ value: TaxResult) -> RustBuffer {
+public func FfiConverterTypeTaxResult_lower(_ value: TaxResult) -> RustBuffer {
     return FfiConverterTypeTaxResult.lower(value)
 }
 
@@ -2409,7 +2387,7 @@ public func FfiConverterTypeCoreError_lift(_ buf: RustBuffer) throws -> CoreErro
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeCoreError_lower(_ value: CoreError) -> RustBuffer {
+public func FfiConverterTypeCoreError_lower(_ value: CoreError) -> RustBuffer {
     return FfiConverterTypeCoreError.lower(value)
 }
 
@@ -2505,7 +2483,7 @@ public func FfiConverterTypeReliefKind_lift(_ buf: RustBuffer) throws -> ReliefK
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeReliefKind_lower(_ value: ReliefKind) -> RustBuffer {
+public func FfiConverterTypeReliefKind_lower(_ value: ReliefKind) -> RustBuffer {
     return FfiConverterTypeReliefKind.lower(value)
 }
 
@@ -2571,7 +2549,7 @@ public func FfiConverterTypeSourceKind_lift(_ buf: RustBuffer) throws -> SourceK
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeSourceKind_lower(_ value: SourceKind) -> RustBuffer {
+public func FfiConverterTypeSourceKind_lower(_ value: SourceKind) -> RustBuffer {
     return FfiConverterTypeSourceKind.lower(value)
 }
 
@@ -2969,97 +2947,97 @@ private enum InitializationResult {
 // the code inside is only computed once.
 private let initializationResult: InitializationResult = {
     // Get the bindings contract version from our ComponentInterface
-    let bindings_contract_version = 33
+    let bindings_contract_version = 30
     // Get the scaffolding contract version by calling the into the dylib
     let scaffolding_contract_version = ffi_simpletax_core_uniffi_contract_version()
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_simpletax_core_checksum_func_amount_parts() != 17811) {
+    if (uniffi_simpletax_core_checksum_func_amount_parts() != 3974) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_func_estimate_tax() != 21520) {
+    if (uniffi_simpletax_core_checksum_func_estimate_tax() != 47427) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_func_format_amount() != 63874) {
+    if (uniffi_simpletax_core_checksum_func_format_amount() != 10020) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_func_format_amount_short() != 29228) {
+    if (uniffi_simpletax_core_checksum_func_format_amount_short() != 20735) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_delete_expense() != 19591) {
+    if (uniffi_simpletax_core_checksum_method_session_delete_expense() != 40889) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_delete_payout() != 41440) {
+    if (uniffi_simpletax_core_checksum_method_session_delete_payout() != 22843) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_delete_payslip() != 32752) {
+    if (uniffi_simpletax_core_checksum_method_session_delete_payslip() != 24679) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_delete_relief() != 46274) {
+    if (uniffi_simpletax_core_checksum_method_session_delete_relief() != 46334) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_delete_source() != 63692) {
+    if (uniffi_simpletax_core_checksum_method_session_delete_source() != 10612) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_expenses() != 13249) {
+    if (uniffi_simpletax_core_checksum_method_session_expenses() != 28697) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_payout_detail() != 45524) {
+    if (uniffi_simpletax_core_checksum_method_session_payout_detail() != 5265) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_payouts() != 27876) {
+    if (uniffi_simpletax_core_checksum_method_session_payouts() != 36842) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_payslips() != 41107) {
+    if (uniffi_simpletax_core_checksum_method_session_payslips() != 54504) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_profile() != 51861) {
+    if (uniffi_simpletax_core_checksum_method_session_profile() != 34409) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_reliefs() != 57054) {
+    if (uniffi_simpletax_core_checksum_method_session_reliefs() != 49590) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_save_expense() != 63704) {
+    if (uniffi_simpletax_core_checksum_method_session_save_expense() != 43066) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_save_payout() != 13123) {
+    if (uniffi_simpletax_core_checksum_method_session_save_payout() != 29556) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_save_payslip() != 55236) {
+    if (uniffi_simpletax_core_checksum_method_session_save_payslip() != 31377) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_save_relief() != 12194) {
+    if (uniffi_simpletax_core_checksum_method_session_save_relief() != 38080) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_save_source() != 45351) {
+    if (uniffi_simpletax_core_checksum_method_session_save_source() != 48414) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_seed_demo() != 39719) {
+    if (uniffi_simpletax_core_checksum_method_session_seed_demo() != 8452) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_sources() != 24711) {
+    if (uniffi_simpletax_core_checksum_method_session_sources() != 59722) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_summary() != 4167) {
+    if (uniffi_simpletax_core_checksum_method_session_summary() != 778) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_session_years() != 59530) {
+    if (uniffi_simpletax_core_checksum_method_session_years() != 15847) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_vault_create_profile() != 53628) {
+    if (uniffi_simpletax_core_checksum_method_vault_create_profile() != 12978) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_vault_delete_profile() != 46853) {
+    if (uniffi_simpletax_core_checksum_method_vault_delete_profile() != 45624) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_vault_profiles() != 63313) {
+    if (uniffi_simpletax_core_checksum_method_vault_profiles() != 19881) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_method_vault_unlock() != 9788) {
+    if (uniffi_simpletax_core_checksum_method_vault_unlock() != 58484) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_simpletax_core_checksum_constructor_vault_open() != 60913) {
+    if (uniffi_simpletax_core_checksum_constructor_vault_open() != 63007) {
         return InitializationResult.apiChecksumMismatch
     }
 

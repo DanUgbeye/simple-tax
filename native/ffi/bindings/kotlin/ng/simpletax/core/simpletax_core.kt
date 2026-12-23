@@ -102,15 +102,7 @@ internal open class ForeignBytes : Structure() {
     class ByValue : ForeignBytes(), Structure.ByValue
 }
 
-// Converter for `&[u8]` / `[ByRef] bytes` AND `&mut [u8]` / `[ByMutRef] bytes`
-// arguments.
-//
-// Both take the identical zero-copy path: a direct `ByteBuffer`'s native
-// address is handed to Rust as a borrow for the duration of the (synchronous)
-// call. For `&mut [u8]` arguments Rust may WRITE through this pointer, and the
-// writes land directly in the caller's `ByteBuffer` — there is no read-only
-// direct-buffer distinction at the JNA layer, so callers that pass a buffer
-// they expect to stay unmodified must not use a `&mut [u8]` function.
+// Converter for `&[u8]` / `[ByRef] bytes` arguments.
 //
 // Only `lower` is valid — zero-copy byte buffers only flow foreign -> Rust,
 // and only in argument position. `lift`, `read`, `write`, and
@@ -120,7 +112,6 @@ internal open class ForeignBytes : Structure() {
 //
 // The provided `ByteBuffer` MUST be direct — only direct buffers have a
 // stable native address that JNA can expose via `getDirectBufferPointer`.
-// Rust borrows [position, limit); position and limit are not changed.
 // The returned `ForeignBytes.ByValue` is only valid for the duration of
 // the FFI call; the Rust side treats it as a borrow.
 internal object FfiConverterByRefBytes : FfiConverter<java.nio.ByteBuffer, ForeignBytes.ByValue> {
@@ -131,8 +122,7 @@ internal object FfiConverterByRefBytes : FfiConverter<java.nio.ByteBuffer, Forei
         fb.len = remaining
         // Zero-length direct buffers: skip getDirectBufferPointer (platform-variable behavior)
         // and pass null. The Rust side treats (null, 0) as &[].
-        // getDirectBufferPointer ignores position(), so offset the pointer by it.
-        fb.data = if (remaining == 0) null else com.sun.jna.Native.getDirectBufferPointer(value)?.share(value.position().toLong())
+        fb.data = if (remaining == 0) null else com.sun.jna.Native.getDirectBufferPointer(value)
         return fb
     }
 
@@ -274,71 +264,23 @@ interface UniffiRustCallStatusErrorHandler<E> {
     fun lift(error_buf: RustBuffer.ByValue): E;
 }
 
-/**
- * Reusable native memory for the `RustCallStatus` out-parameter of Kotlin -> Rust calls.
- *
- * Every FFI function that can fail takes a pointer to a `RustCallStatus`, which Rust writes to
- * only when the call fails. Passing a `UniffiRustCallStatus` JNA `Structure` for it means
- * allocating the Structure (and its nested `RustBuffer` and native `Memory`) on every call, and
- * JNA copying it to and from native memory by reflection before and after the call. That costs
- * far more than the call itself. Instead, FFI functions take the status as a plain `Pointer` to
- * this buffer, and a `Structure` is only built when Rust reports an error.
- *
- * Rust expects the caller to have set the status to success before the call, and leaves it alone
- * when the call succeeds. One buffer per thread is enough, even when a call re-enters Rust from a
- * callback interface on the same thread, as long as whoever reads a failure also resets the
- * buffer (`takeFailure`). The buffer is then all zeros at every moment except between Rust
- * writing a failure and the caller reading it, so an inner call's failure can't become the
- * result of the call it's nested in, and a successful call reads the zeros Rust left untouched.
- *
- * Thread safety: each thread has its own buffer (a `ThreadLocal`), and Rust only writes to the
- * status during the call, on the calling thread, so a buffer is never shared between threads.
- *
- * @suppress
- */
-internal object UniffiRustCallStatusBuffer {
-    private val size: Int = UniffiRustCallStatus().size()
-
-    // Not `ThreadLocal.withInitial`, which needs Android API level 26.
-    private val buffer = object : ThreadLocal<com.sun.jna.Memory>() {
-        override fun initialValue() = com.sun.jna.Memory(size.toLong()).also { it.clear() }
-    }
-
-    // get() is nullable on some platforms (Android) and not on others (JDK).
-    // `!!` ensures it works in both environments.
-    // `get()` never returns a null value since we implement `initialValue()`.
-    fun get(): Pointer = buffer.get()!!
-
-    /** Copy a failed call's status out for the error handlers and reset the buffer to success. */
-    fun takeFailure(buffer: Pointer): UniffiRustCallStatus {
-        val status = UniffiRustCallStatus()
-        status.pointer.write(0, buffer.getByteArray(0, size), 0, size)
-        status.read()
-        buffer.setByte(0, UNIFFI_CALL_SUCCESS)
-        return status
-    }
-}
-
 // Helpers for calling Rust
 // In practice we usually need to be synchronized to call this safely, so it doesn't
 // synchronize itself
 
 // Call a rust function that returns a Result<>.  Pass in the Error class companion that corresponds to the Err
-//
-// `callback` receives a pointer to the `RustCallStatus` to pass to the FFI function.
-private inline fun <U, E: kotlin.Exception> uniffiRustCallWithError(errorHandler: UniffiRustCallStatusErrorHandler<E>, callback: (Pointer) -> U): U {
-    val status = UniffiRustCallStatusBuffer.get()
+private inline fun <U, E: kotlin.Exception> uniffiRustCallWithError(errorHandler: UniffiRustCallStatusErrorHandler<E>, callback: (UniffiRustCallStatus) -> U): U {
+    var status = UniffiRustCallStatus()
     val return_value = callback(status)
-    // `code` is the first field, a single byte.
-    if (status.getByte(0) != UNIFFI_CALL_SUCCESS) {
-        uniffiHandleCallError(errorHandler, UniffiRustCallStatusBuffer.takeFailure(status))
-    }
+    uniffiCheckCallStatus(errorHandler, status)
     return return_value
 }
 
-// Throw the exception for a failed call's UniffiRustCallStatus
-private fun<E: kotlin.Exception> uniffiHandleCallError(errorHandler: UniffiRustCallStatusErrorHandler<E>, status: UniffiRustCallStatus): Nothing {
-    if (status.isError()) {
+// Check UniffiRustCallStatus and throw an error if the call wasn't successful
+private fun<E: kotlin.Exception> uniffiCheckCallStatus(errorHandler: UniffiRustCallStatusErrorHandler<E>, status: UniffiRustCallStatus) {
+    if (status.isSuccess()) {
+        return
+    } else if (status.isError()) {
         throw errorHandler.lift(status.error_buf)
     } else if (status.isPanic()) {
         // when the rust code sees a panic, it tries to construct a rustbuffer
@@ -350,7 +292,7 @@ private fun<E: kotlin.Exception> uniffiHandleCallError(errorHandler: UniffiRustC
             throw InternalException("Rust panic")
         }
     } else {
-        throw InternalException("Unknown rust call status: ${status.code}")
+        throw InternalException("Unknown rust call status: $status.code")
     }
 }
 
@@ -367,7 +309,7 @@ object UniffiNullRustCallStatusErrorHandler: UniffiRustCallStatusErrorHandler<In
 }
 
 // Call a rust function that returns a plain value
-private inline fun <U> uniffiRustCall(callback: (Pointer) -> U): U {
+private inline fun <U> uniffiRustCall(callback: (UniffiRustCallStatus) -> U): U {
     return uniffiRustCallWithError(UniffiNullRustCallStatusErrorHandler, callback)
 }
 
@@ -378,7 +320,7 @@ internal inline fun<T> uniffiTraitInterfaceCall(
 ) {
     try {
         writeReturn(makeCall())
-    } catch(e: kotlin.Throwable) {
+    } catch(e: kotlin.Exception) {
         val err = try { e.stackTraceToString() } catch(_: Throwable) { "" }
         callStatus.code = UNIFFI_CALL_UNEXPECTED_ERROR
         callStatus.error_buf = FfiConverterString.lower(err)
@@ -393,7 +335,7 @@ internal inline fun<T, reified E: Throwable> uniffiTraitInterfaceCallWithError(
 ) {
     try {
         writeReturn(makeCall())
-    } catch(e: kotlin.Throwable) {
+    } catch(e: kotlin.Exception) {
         if (e is E) {
             callStatus.code = UNIFFI_CALL_ERROR
             callStatus.error_buf = lowerError(e)
@@ -809,84 +751,83 @@ internal object UniffiLib {
 
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "simpletax_core"))
-        uniffiEnsureInitialized()
         
     }
 
     internal fun ensureInitialized() = Unit
-    external fun uniffi_simpletax_core_fn_clone_session(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_clone_session(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    external fun uniffi_simpletax_core_fn_free_session(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_free_session(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_simpletax_core_fn_method_session_delete_expense(`ptr`: Long,`id`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_delete_expense(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_simpletax_core_fn_method_session_delete_payout(`ptr`: Long,`id`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_delete_payout(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_simpletax_core_fn_method_session_delete_payslip(`ptr`: Long,`id`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_delete_payslip(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_simpletax_core_fn_method_session_delete_relief(`ptr`: Long,`id`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_delete_relief(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_simpletax_core_fn_method_session_delete_source(`ptr`: Long,`id`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_delete_source(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_simpletax_core_fn_method_session_expenses(`ptr`: Long,`taxYear`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_expenses(`ptr`: Long,`taxYear`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_payout_detail(`ptr`: Long,`id`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_payout_detail(`ptr`: Long,`id`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_payouts(`ptr`: Long,`taxYear`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_payouts(`ptr`: Long,`taxYear`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_payslips(`ptr`: Long,`taxYear`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_payslips(`ptr`: Long,`taxYear`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_profile(`ptr`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_profile(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_reliefs(`ptr`: Long,`taxYear`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_reliefs(`ptr`: Long,`taxYear`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_save_expense(`ptr`: Long,`e`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_save_expense(`ptr`: Long,`e`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_save_payout(`ptr`: Long,`p`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_save_payout(`ptr`: Long,`p`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_save_payslip(`ptr`: Long,`p`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_save_payslip(`ptr`: Long,`p`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_save_relief(`ptr`: Long,`r`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_save_relief(`ptr`: Long,`r`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_save_source(`ptr`: Long,`source`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_save_source(`ptr`: Long,`source`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_seed_demo(`ptr`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_seed_demo(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_simpletax_core_fn_method_session_sources(`ptr`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_sources(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_summary(`ptr`: Long,`taxYear`: Int,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_summary(`ptr`: Long,`taxYear`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_session_years(`ptr`: Long,`currentYear`: Int,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_session_years(`ptr`: Long,`currentYear`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_clone_vault(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_clone_vault(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    external fun uniffi_simpletax_core_fn_free_vault(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_free_vault(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_simpletax_core_fn_constructor_vault_open(`path`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_constructor_vault_open(`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    external fun uniffi_simpletax_core_fn_method_vault_create_profile(`ptr`: Long,`name`: RustBuffer.ByValue,`currency`: RustBuffer.ByValue,`passcode`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_vault_create_profile(`ptr`: Long,`name`: RustBuffer.ByValue,`currency`: RustBuffer.ByValue,`passcode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    external fun uniffi_simpletax_core_fn_method_vault_delete_profile(`ptr`: Long,`profileId`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_vault_delete_profile(`ptr`: Long,`profileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_simpletax_core_fn_method_vault_profiles(`ptr`: Long,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_vault_profiles(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_method_vault_unlock(`ptr`: Long,`profileId`: RustBuffer.ByValue,`passcode`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_method_vault_unlock(`ptr`: Long,`profileId`: RustBuffer.ByValue,`passcode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    external fun uniffi_simpletax_core_fn_func_amount_parts(`minor`: Long,`currency`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_func_amount_parts(`minor`: Long,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_func_estimate_tax(`inputs`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_func_estimate_tax(`inputs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_func_format_amount(`minor`: Long,`currency`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_func_format_amount(`minor`: Long,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_simpletax_core_fn_func_format_amount_short(`minor`: Long,`currency`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun uniffi_simpletax_core_fn_func_format_amount_short(`minor`: Long,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun ffi_simpletax_core_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun ffi_simpletax_core_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun ffi_simpletax_core_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun ffi_simpletax_core_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_simpletax_core_rust_future_poll_u8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -894,7 +835,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_u8(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_u8(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_u8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun ffi_simpletax_core_rust_future_poll_i8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -902,7 +843,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_i8(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_i8(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_i8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun ffi_simpletax_core_rust_future_poll_u16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -910,7 +851,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_u16(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_u16(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_u16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun ffi_simpletax_core_rust_future_poll_i16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -918,7 +859,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_i16(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_i16(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_i16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Short
     external fun ffi_simpletax_core_rust_future_poll_u32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -926,7 +867,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_u32(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_u32(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_u32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun ffi_simpletax_core_rust_future_poll_i32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -934,7 +875,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_i32(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_i32(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_i32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun ffi_simpletax_core_rust_future_poll_u64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -942,7 +883,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_u64(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_u64(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_u64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun ffi_simpletax_core_rust_future_poll_i64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -950,7 +891,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_i64(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_i64(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_i64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun ffi_simpletax_core_rust_future_poll_f32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -958,7 +899,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_f32(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_f32(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_f32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Float
     external fun ffi_simpletax_core_rust_future_poll_f64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -966,7 +907,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_f64(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_f64(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_f64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Double
     external fun ffi_simpletax_core_rust_future_poll_rust_buffer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -974,7 +915,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_rust_buffer(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_simpletax_core_rust_future_poll_void(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -982,7 +923,7 @@ internal object UniffiLib {
     ): Unit
     external fun ffi_simpletax_core_rust_future_free_void(`handle`: Long,
     ): Unit
-    external fun ffi_simpletax_core_rust_future_complete_void(`handle`: Long,uniffi_out_err: Pointer, 
+    external fun ffi_simpletax_core_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
 
         
@@ -990,7 +931,7 @@ internal object UniffiLib {
 
 private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
     // Get the bindings contract version from our ComponentInterface
-    val bindings_contract_version = 33
+    val bindings_contract_version = 30
     // Get the scaffolding contract version by calling the into the dylib
     val scaffolding_contract_version = lib.ffi_simpletax_core_uniffi_contract_version()
     if (bindings_contract_version != scaffolding_contract_version) {
@@ -999,91 +940,91 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 }
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
-    if ((lib.uniffi_simpletax_core_checksum_func_amount_parts() and 0xFFFF) != 17811) {
+    if ((lib.uniffi_simpletax_core_checksum_func_amount_parts() and 0xFFFF) != 3974) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_func_estimate_tax() and 0xFFFF) != 21520) {
+    if ((lib.uniffi_simpletax_core_checksum_func_estimate_tax() and 0xFFFF) != 47427) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_func_format_amount() and 0xFFFF) != 63874) {
+    if ((lib.uniffi_simpletax_core_checksum_func_format_amount() and 0xFFFF) != 10020) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_func_format_amount_short() and 0xFFFF) != 29228) {
+    if ((lib.uniffi_simpletax_core_checksum_func_format_amount_short() and 0xFFFF) != 20735) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_delete_expense() and 0xFFFF) != 19591) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_delete_expense() and 0xFFFF) != 40889) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_delete_payout() and 0xFFFF) != 41440) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_delete_payout() and 0xFFFF) != 22843) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_delete_payslip() and 0xFFFF) != 32752) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_delete_payslip() and 0xFFFF) != 24679) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_delete_relief() and 0xFFFF) != 46274) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_delete_relief() and 0xFFFF) != 46334) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_delete_source() and 0xFFFF) != 63692) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_delete_source() and 0xFFFF) != 10612) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_expenses() and 0xFFFF) != 13249) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_expenses() and 0xFFFF) != 28697) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_payout_detail() and 0xFFFF) != 45524) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_payout_detail() and 0xFFFF) != 5265) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_payouts() and 0xFFFF) != 27876) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_payouts() and 0xFFFF) != 36842) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_payslips() and 0xFFFF) != 41107) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_payslips() and 0xFFFF) != 54504) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_profile() and 0xFFFF) != 51861) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_profile() and 0xFFFF) != 34409) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_reliefs() and 0xFFFF) != 57054) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_reliefs() and 0xFFFF) != 49590) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_save_expense() and 0xFFFF) != 63704) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_save_expense() and 0xFFFF) != 43066) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_save_payout() and 0xFFFF) != 13123) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_save_payout() and 0xFFFF) != 29556) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_save_payslip() and 0xFFFF) != 55236) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_save_payslip() and 0xFFFF) != 31377) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_save_relief() and 0xFFFF) != 12194) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_save_relief() and 0xFFFF) != 38080) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_save_source() and 0xFFFF) != 45351) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_save_source() and 0xFFFF) != 48414) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_seed_demo() and 0xFFFF) != 39719) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_seed_demo() and 0xFFFF) != 8452) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_sources() and 0xFFFF) != 24711) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_sources() and 0xFFFF) != 59722) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_summary() and 0xFFFF) != 4167) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_summary() and 0xFFFF) != 778) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_session_years() and 0xFFFF) != 59530) {
+    if ((lib.uniffi_simpletax_core_checksum_method_session_years() and 0xFFFF) != 15847) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_vault_create_profile() and 0xFFFF) != 53628) {
+    if ((lib.uniffi_simpletax_core_checksum_method_vault_create_profile() and 0xFFFF) != 12978) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_vault_delete_profile() and 0xFFFF) != 46853) {
+    if ((lib.uniffi_simpletax_core_checksum_method_vault_delete_profile() and 0xFFFF) != 45624) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_vault_profiles() and 0xFFFF) != 63313) {
+    if ((lib.uniffi_simpletax_core_checksum_method_vault_profiles() and 0xFFFF) != 19881) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_method_vault_unlock() and 0xFFFF) != 9788) {
+    if ((lib.uniffi_simpletax_core_checksum_method_vault_unlock() and 0xFFFF) != 58484) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_simpletax_core_checksum_constructor_vault_open() and 0xFFFF) != 60913) {
+    if ((lib.uniffi_simpletax_core_checksum_constructor_vault_open() and 0xFFFF) != 63007) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1676,12 +1617,7 @@ open class Session: Disposable, AutoCloseable, SessionInterface
             throw InternalException("uniffiCloneHandle() called on NoHandle object");
         }
         return uniffiRustCall() { status ->
-            UniffiLib.uniffi_simpletax_core_fn_clone_session(handle, status).also {
-                // Use a reachability fence to ensure this object isn't finalized while `handle` is
-                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
-                // finalize this object and free the handle before Rust can clone it.
-                java.lang.ref.Reference.reachabilityFence(this)
-            }
+            UniffiLib.uniffi_simpletax_core_fn_clone_session(handle, status)
         }
     }
 
@@ -2243,12 +2179,7 @@ open class Vault: Disposable, AutoCloseable, VaultInterface
             throw InternalException("uniffiCloneHandle() called on NoHandle object");
         }
         return uniffiRustCall() { status ->
-            UniffiLib.uniffi_simpletax_core_fn_clone_vault(handle, status).also {
-                // Use a reachability fence to ensure this object isn't finalized while `handle` is
-                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
-                // finalize this object and free the handle before Rust can clone it.
-                java.lang.ref.Reference.reachabilityFence(this)
-            }
+            UniffiLib.uniffi_simpletax_core_fn_clone_vault(handle, status)
         }
     }
 
