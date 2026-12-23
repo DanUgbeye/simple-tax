@@ -7,3 +7,7 @@ package_name = "ng.simpletax.core"
 cdylib_name = "simpletax_ffi"
 # Works back to Android 8 (no java.lang.ref.Cleaner) and keeps names through R8.
 android = true
+
+[bindings.csharp]
+namespace = "SimpleTax.Core"
+cdylib_name = "simpletax_ffi"
