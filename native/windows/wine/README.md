@@ -37,6 +37,16 @@ registers `.exe` files with the kernel (binfmt_misc) until the next reboot, beca
 | `dlls.py` | Adjusts local copies of two Windows App SDK DLLs. No Microsoft files are in this repo. |
 | `fonts.py` | Makes stand-in fonts from Selawik, Inter, Fluent icons and JetBrains Mono. |
 
+## Changing Wine
+
+The same changes, on top of Wine's full history, are the `simpletax` branch of
+[DanUgbeye/wine](https://github.com/DanUgbeye/wine) (`master` there is plain Wine). Edit them
+there, then refresh the patch from a clone of it and run `setup.sh` again:
+
+```sh
+git diff --src-prefix=orig/ --dst-prefix=new/ wine-12.0-rc3 simpletax > path/to/wine-12.0-rc3.patch
+```
+
 ## Not for upstream Wine
 
 Don't send this to WineHQ. The code is AI-generated, and it was worked out partly by
