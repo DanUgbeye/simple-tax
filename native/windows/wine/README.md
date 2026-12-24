@@ -44,7 +44,7 @@ The same changes, on top of Wine's full history, are the `simpletax` branch of
 there, then refresh the patch from a clone of it and run `setup.sh` again:
 
 ```sh
-git diff --src-prefix=orig/ --dst-prefix=new/ wine-12.0-rc3 simpletax > path/to/wine-12.0-rc3.patch
+git diff --src-prefix=orig/ --dst-prefix=new/ master...simpletax > path/to/wine-12.0-rc3.patch
 ```
 
 ## Not for upstream Wine
