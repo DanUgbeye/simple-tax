@@ -135,3 +135,4 @@ windows/check.sh       # compiles the whole app against the WinUI 3 API
 itself cross-compiles: `cargo build --release -p simpletax-ffi --target x86_64-pc-windows-gnu`
 (with mingw-w64) gives a DLL that exports everything the bindings call.
 
+To run the app itself on Linux, for screenshots, see [`windows/wine`](windows/wine/README.md).
