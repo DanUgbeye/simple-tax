@@ -105,7 +105,7 @@ fun summaryText(sum: Summary, name: String, currency: String): String {
     return buildString {
         appendLine("SimpleTax summary · ${sum.taxYear} tax year · $name")
         appendLine()
-        appendLine("Total income        ${m(t.totalIncome)}")
+        appendLine("Income after costs  ${m(t.totalIncome)}")
         appendLine("Reliefs             ${m(t.totalReliefs)}")
         appendLine("Taxable income      ${m(t.taxableIncome)}")
         appendLine("Estimated tax       ${m(t.taxDue)}")
@@ -155,7 +155,7 @@ fun ReportsScreen(model: AppModel, s: Session) {
             }
             SectionLabel("In this report")
             Panel {
-                LineItem("Total income", money(sum.tax.totalIncome))
+                LineItem("Income after costs", money(sum.tax.totalIncome))
                 LineItem("Reliefs", minus(sum.tax.totalReliefs))
                 LineItem("Taxable income", money(sum.tax.taxableIncome), strong = true)
                 LineItem("Estimated tax", money(sum.tax.taxDue))

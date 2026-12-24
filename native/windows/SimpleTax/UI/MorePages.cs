@@ -51,7 +51,7 @@ static class ReportsPage {
             Ui.HStack(8, Ui.Action("Copy summary", Ui.IconCopy, Copy, accent: true), Ui.Action("Save as text…", Ui.IconSave, () => _ = Save())));
         var lines = Ui.Card(0,
             Ui.Mono("In this report"), Ui.VStack(0).Also(p => p.Height = 8),
-            Ui.Line("Total income", m.Money(t.TotalIncome)),
+            Ui.Line("Income after costs", m.Money(t.TotalIncome)),
             Ui.Line("Reliefs", m.Minus(t.TotalReliefs)),
             Ui.Line("Taxable income", m.Money(t.TaxableIncome), strong: true),
             Ui.Line("Estimated tax", m.Money(t.TaxDue)),

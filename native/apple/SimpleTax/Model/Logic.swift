@@ -70,7 +70,7 @@ func summaryText(_ sum: Summary, name: String, currency: String) -> String {
     func m(_ v: Int64) -> String { formatAmount(minor: v, currency: currency) }
     var lines = [
         "SimpleTax summary · \(sum.taxYear) tax year · \(name)", "",
-        "Total income        \(m(t.totalIncome))",
+        "Income after costs  \(m(t.totalIncome))",
         "Reliefs             \(m(t.totalReliefs))",
         "Taxable income      \(m(t.taxableIncome))",
         "Estimated tax       \(m(t.taxDue))",

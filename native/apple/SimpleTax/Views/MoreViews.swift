@@ -97,7 +97,7 @@ struct ReportsView: View {
                         .controlSize(.large)
                     }
                     Section {
-                        LineItem(label: "Total income", value: model.money(t.totalIncome))
+                        LineItem(label: "Income after costs", value: model.money(t.totalIncome))
                         LineItem(label: "Reliefs", value: model.minus(t.totalReliefs))
                         LineItem(label: "Taxable income", value: model.money(t.taxableIncome), strong: true)
                         LineItem(label: "Estimated tax", value: model.money(t.taxDue))

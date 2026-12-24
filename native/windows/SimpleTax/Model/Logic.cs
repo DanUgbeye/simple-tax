@@ -94,7 +94,7 @@ static class Logic {
         string M(long v) => Format.Money(v, currency);
         var lines = new List<string> {
             $"SimpleTax summary · {sum.TaxYear} tax year · {name}", "",
-            $"Total income        {M(t.TotalIncome)}",
+            $"Income after costs  {M(t.TotalIncome)}",
             $"Reliefs             {M(t.TotalReliefs)}",
             $"Taxable income      {M(t.TaxableIncome)}",
             $"Estimated tax       {M(t.TaxDue)}",
