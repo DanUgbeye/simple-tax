@@ -66,7 +66,7 @@ static class Ui {
         var p = SimpletaxCoreMethods.AmountParts(minor, currency);
         var whole = new TextBlock { Text = (p.Negative ? "−" : "") + p.Symbol + p.Whole, FontSize = size, FontWeight = FontWeights.SemiBold };
         if (color != null) whole.Foreground = color;
-        var frac = new TextBlock { Text = "." + p.Fraction, FontSize = size * 0.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, size * 0.12), Foreground = Theme.Get<Brush>("TextFillColorTertiaryBrush") };
+        var frac = new TextBlock { Text = p.Fraction, FontSize = size * 0.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, size * 0.12), Foreground = Theme.Get<Brush>("TextFillColorTertiaryBrush") };
         return HStack(1, whole, frac);
     }
 

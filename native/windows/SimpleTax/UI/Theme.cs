@@ -33,6 +33,9 @@ static class Theme {
             </ResourceDictionary>
           </ResourceDictionary.ThemeDictionaries>
 
+          <Style x:Key="PlainWindow" TargetType="Grid">
+            <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorBaseBrush}"/>
+          </Style>
           <Style x:Key="Card" TargetType="Border">
             <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
             <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>

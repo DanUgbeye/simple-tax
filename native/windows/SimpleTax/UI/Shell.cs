@@ -1,3 +1,4 @@
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -27,7 +28,10 @@ sealed partial class Shell {
 
     public Shell(AppModel? model, string? failure) {
         this.model = model;
-        Window = new Window { Title = "SimpleTax", SystemBackdrop = new MicaBackdrop(), ExtendsContentIntoTitleBar = true };
+        Window = new Window { Title = "SimpleTax", ExtendsContentIntoTitleBar = true };
+        // Mica needs Windows 11; elsewhere the window gets a plain background below.
+        var mica = MicaController.IsSupported();
+        if (mica) Window.SystemBackdrop = new MicaBackdrop();
         Window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "SimpleTax.ico"));
         Window.AppWindow.Resize(new SizeInt32(1240, 860));
         Window.AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
@@ -45,6 +49,7 @@ sealed partial class Shell {
         root.Children.Add(body);
         Grid.SetRow(toast, 1);
         root.Children.Add(toast);
+        if (!mica) root.Style = Theme.Get<Style>("PlainWindow");
         Window.Content = root;
         Window.SetTitleBar(titleBar);
 

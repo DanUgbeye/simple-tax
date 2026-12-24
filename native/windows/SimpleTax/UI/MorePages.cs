@@ -57,7 +57,7 @@ static class ReportsPage {
             Ui.Line("Estimated tax", m.Money(t.TaxDue)),
             Ui.Line("Already deducted", m.Minus(t.TaxAlreadyPaid)),
             Ui.Line(t.Balance >= 0 ? "Still to pay" : "Overpaid", m.Money(Math.Abs(t.Balance)), strong: true));
-        var preview = Ui.Card(new TextBlock { Text = text, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"), FontSize = 12, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap });
+        var preview = new TextBlock { Text = text, Margin = new Thickness(16, 12, 16, 12), FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"), FontSize = 12, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap };
 
         var body = Ui.VStack(16, Ui.Columns(Ui.VStack(16, card, lines), Ui.Group("Preview", null, [preview])),
             Ui.Caption("Reports never leave this PC. Copy or save one when you choose."));

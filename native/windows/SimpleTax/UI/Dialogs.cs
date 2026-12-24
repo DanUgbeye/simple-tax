@@ -23,7 +23,7 @@ static class Dialogs {
             PrimaryButtonText = primary,
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
-            Content = new ScrollViewer { Content = Ui.VStack(12, content, error), MinWidth = 420 },
+            Content = new ScrollViewer { Content = Ui.VStack(12, content, error), MinWidth = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
         };
         dialog.PrimaryButtonClick += (_, e) => {
             string? err;

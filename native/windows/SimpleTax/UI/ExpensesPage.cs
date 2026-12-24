@@ -26,7 +26,7 @@ static class ExpensesPage {
             filters.Items.Add(item);
             if (f == shell.ExpenseFilter) filters.SelectedItem = item;
         }
-        var search = new AutoSuggestBox { PlaceholderText = "Search description, vendor or source", QueryIcon = new SymbolIcon(Symbol.Find), Text = shell.ExpenseQuery, MinWidth = 280 };
+        var search = new AutoSuggestBox { PlaceholderText = "Search description, vendor or source", QueryIcon = new SymbolIcon(Symbol.Find), Text = shell.ExpenseQuery, MinWidth = 280, VerticalAlignment = VerticalAlignment.Center };
         Ui.AutomationName(search, "Search expenses");
         var bar = new Grid { ColumnSpacing = 16 };
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
