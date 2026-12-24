@@ -39,12 +39,12 @@ registers `.exe` files with the kernel (binfmt_misc) until the next reboot, beca
 
 ## Changing Wine
 
-The same changes, on top of Wine's full history, are the `simpletax` branch of
-[DanUgbeye/wine](https://github.com/DanUgbeye/wine) (`master` there is plain Wine). Edit them
+The same changes, on top of Wine's full history, are the `main` branch of
+[DanUgbeye/wine](https://github.com/DanUgbeye/wine) (`upstream` there is plain Wine). Edit them
 there, then refresh the patch from a clone of it and run `setup.sh` again:
 
 ```sh
-git diff --src-prefix=orig/ --dst-prefix=new/ master...simpletax > path/to/wine-12.0-rc3.patch
+git diff --src-prefix=orig/ --dst-prefix=new/ origin/upstream...origin/main > path/to/wine-12.0-rc3.patch
 ```
 
 ## Not for upstream Wine
