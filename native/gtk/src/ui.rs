@@ -19,6 +19,7 @@ pub const CSS: &str = r#"
 .credit { background: alpha(currentColor, 0.05); border-radius: 8px; padding: 10px 12px; }
 .warning-banner { background: alpha(@warning_color, 0.14); color: @warning_color; border-radius: 10px; padding: 10px 14px; }
 .tile-label { font-size: 13px; opacity: 0.62; }
+.report-text { font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace; font-size: 13px; }
 .page-title { font-size: 28px; font-weight: 700; }
 "#;
 

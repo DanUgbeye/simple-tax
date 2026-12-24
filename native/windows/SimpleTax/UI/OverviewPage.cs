@@ -38,7 +38,7 @@ static class OverviewPage {
         var calc = Ui.Card(0, Ui.Text("How it's worked out", "SubtitleTextBlockStyle"), Ui.VStack(0).Also(p => p.Height = 8),
             Ui.Line("Employment income", m.Money(t.EmploymentGross)),
             Ui.Line("Side income, after costs", m.Money(t.SideIncomeProfit)),
-            Ui.Line("Total income", m.Money(t.TotalIncome), strong: true),
+            Ui.Line("Income after costs", m.Money(t.TotalIncome), strong: true),
             Ui.Line("Pension, NHF and NHIS", m.Minus(t.StatutoryDeductions)),
             Ui.Line("Rent relief", m.Minus(t.RentRelief)),
             t.OtherReliefs > 0 ? Ui.Line("Other reliefs", m.Minus(t.OtherReliefs)) : null,

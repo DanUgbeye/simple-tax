@@ -3,7 +3,7 @@
 //! Test hooks (env):
 //!   SIMPLETAX_DATA=dir      keep the database somewhere else
 //!   SIMPLETAX_DEMO=1        create (if needed) and unlock the example profile, passcode 246810
-//!   SIMPLETAX_SCREEN=name   start on overview|income|source|payout|expenses|add-expense|reliefs|lock
+//!   SIMPLETAX_SCREEN=name   start on overview|income|source|payout|expenses|add-expense|reliefs|reports|lock
 //!   SIMPLETAX_DARK=1        force the dark style
 //!   SIMPLETAX_SIZE=390x844  window size
 //!   SIMPLETAX_CAPTURE=png   render the window to a PNG, print timings, quit

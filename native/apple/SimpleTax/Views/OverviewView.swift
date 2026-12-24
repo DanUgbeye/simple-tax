@@ -67,7 +67,7 @@ struct OverviewView: View {
             Section {
                 LineItem(label: "Employment income", value: model.money(t.employmentGross))
                 LineItem(label: "Side income, after costs", value: model.money(t.sideIncomeProfit))
-                LineItem(label: "Total income", value: model.money(t.totalIncome), strong: true)
+                LineItem(label: "Income after costs", value: model.money(t.totalIncome), strong: true)
                 LineItem(label: "Pension, NHF and NHIS", value: model.minus(t.statutoryDeductions))
                 LineItem(label: "Rent relief", value: model.minus(t.rentRelief))
                 if t.otherReliefs > 0 { LineItem(label: "Other reliefs", value: model.minus(t.otherReliefs)) }

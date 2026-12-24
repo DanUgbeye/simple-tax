@@ -1,4 +1,4 @@
-//! The lock screen and the four sections: Overview, Income, Expenses, Reliefs.
+//! The lock screen and the five sections: Overview, Income, Expenses, Reliefs, Reports.
 
 use crate::ui::{glib_escape, hbox, label, line, mono, money, panel, row, scroller, vbox};
 use adw::prelude::*;
@@ -21,13 +21,15 @@ enum Section {
     Income,
     Expenses,
     Reliefs,
+    Reports,
 }
 
-const SECTIONS: [(Section, &str, &str); 4] = [
+const SECTIONS: [(Section, &str, &str); 5] = [
     (Section::Overview, "Overview", "view-grid-symbolic"),
     (Section::Income, "Income", "x-office-spreadsheet-symbolic"),
     (Section::Expenses, "Expenses", "emblem-documents-symbolic"),
     (Section::Reliefs, "Reliefs", "security-high-symbolic"),
+    (Section::Reports, "Reports", "x-office-presentation-symbolic"),
 ];
 
 const CATEGORIES: [(&str, &str); 9] = [
@@ -80,6 +82,39 @@ fn today() -> (i32, String) {
     (now.year(), now.format("%Y-%m-%d").map(|s| s.to_string()).unwrap_or_default())
 }
 
+/// A warning when the year's tax rules are missing or unchecked.
+fn rules_banner(s: &Summary) -> Option<gtk::Label> {
+    if s.tax.config_missing {
+        Some(label(&format!("There are no tax rules for {} yet, so this only totals your records.", s.tax_year), &["warning-banner"]))
+    } else if !s.tax.verified {
+        Some(label("These rates haven't been checked against the final law yet. Treat the figures as an estimate.", &["warning-banner"]))
+    } else {
+        None
+    }
+}
+
+/// Plain-text summary for the clipboard or a file. The other apps write the same text.
+fn summary_text(s: &Summary, name: &str, currency: &str) -> String {
+    let t = &s.tax;
+    let m = |v: i64| format_money(v, currency);
+    let mut lines = vec![
+        format!("SimpleTax summary · {} tax year · {name}", s.tax_year),
+        String::new(),
+        format!("Income after costs  {}", m(t.total_income)),
+        format!("Reliefs             {}", m(t.total_reliefs)),
+        format!("Taxable income      {}", m(t.taxable_income)),
+        format!("Estimated tax       {}", m(t.tax_due)),
+        format!("Already deducted    {}", m(t.tax_already_paid)),
+        format!("{:<20}{}", if t.balance >= 0 { "Still to pay" } else { "Overpaid" }, m(t.balance.abs())),
+        String::new(),
+    ];
+    lines.extend(s.sources.iter().map(|x| format!("{}: gross {}, tax share {}", x.source.name, m(x.gross), m(x.tax_share))));
+    if !t.verified {
+        lines.extend([String::new(), format!("Estimate only: the {} tax bands are not verified yet.", s.tax_year)]);
+    }
+    lines.join("\n")
+}
+
 pub struct App {
     window: adw::ApplicationWindow,
     vault: Arc<Vault>,
@@ -115,6 +150,7 @@ impl App {
             "income" | "source" | "payout" => Section::Income,
             "expenses" | "add-expense" => Section::Expenses,
             "reliefs" => Section::Reliefs,
+            "reports" => Section::Reports,
             _ => Section::Overview,
         };
         app.go(start);
@@ -253,6 +289,7 @@ impl App {
             Section::Income => self.income_page(),
             Section::Expenses => self.expenses_page(),
             Section::Reliefs => self.reliefs_page(),
+            Section::Reports => self.reports_page(),
         };
         self.nav.replace(&[page]);
     }
@@ -320,10 +357,8 @@ impl App {
         let c = &self.currency;
         let body = vbox(18);
 
-        if t.config_missing {
-            body.append(&label(&format!("There are no tax rules for {} yet, so this only totals your records.", s.tax_year), &["warning-banner"]));
-        } else if !t.verified {
-            body.append(&label("These rates haven't been checked against the final law yet. Treat the figures as an estimate.", &["warning-banner"]));
+        if let Some(b) = rules_banner(&s) {
+            body.append(&b);
         }
 
         // Hero: what the year's tax comes to, and what's left to pay.
@@ -332,7 +367,7 @@ impl App {
         let left = vbox(6);
         left.append(&mono(&format!("Estimated tax · {}", s.tax_year)));
         left.append(&money(t.tax_due, c, false, false));
-        left.append(&label(&format!("{:.1}% of your total income", t.effective_rate * 100.0), &["dim-label"]));
+        left.append(&label(&format!("{:.1}% of your income after costs", t.effective_rate * 100.0), &["dim-label"]));
         let right = vbox(6);
         let owe = t.balance >= 0;
         right.append(&mono(if owe { "Still to pay" } else { "Overpaid" }));
@@ -372,7 +407,7 @@ impl App {
         calc.append(&gap);
         calc.append(&line("Employment income", &self.money_str(t.employment_gross), false));
         calc.append(&line("Side income, after costs", &self.money_str(t.side_income_profit), false));
-        calc.append(&line("Total income", &self.money_str(t.total_income), true));
+        calc.append(&line("Income after costs", &self.money_str(t.total_income), true));
         calc.append(&line("Pension, NHF and NHIS", &format!("−{}", self.money_str(t.statutory_deductions)), false));
         calc.append(&line("Rent relief", &format!("−{}", self.money_str(t.rent_relief)), false));
         if t.other_reliefs > 0 {
@@ -408,6 +443,82 @@ impl App {
         let verified = t.last_verified.as_deref().map(|d| format!(" · rules checked {}", short_date(d))).unwrap_or_default();
         body.append(&label(&format!("{} · {} records{}", t.regime, s.record_count, verified), &["caption", "dim-label"]));
         self.page("Overview", &format!("{} tax year", s.tax_year), &body, true, None)
+    }
+
+    // ---- reports ------------------------------------------------------------
+
+    fn reports_page(&self) -> adw::NavigationPage {
+        let s = match self.summary() {
+            Ok(s) => s,
+            Err(e) => return self.error_page("Reports", e),
+        };
+        let t = &s.tax;
+        let text = summary_text(&s, &self.session.profile().name, &self.currency);
+        let body = vbox(18);
+        if let Some(b) = rules_banner(&s) {
+            body.append(&b);
+        }
+
+        let head = panel(14);
+        let titles = vbox(2);
+        titles.append(&label(&format!("Tax summary · {}", s.tax_year), &["title-4"]));
+        titles.append(&label("All sources · made on this device", &["dim-label"]));
+        head.append(&titles);
+        let buttons = hbox(8);
+        let copy = gtk::Button::with_label("Copy summary");
+        copy.add_css_class("suggested-action");
+        let (w, copied) = (self.weak(), text.clone());
+        copy.connect_clicked(move |b| {
+            b.clipboard().set_text(&copied);
+            if let Some(app) = w.upgrade() {
+                app.toast("Summary copied");
+            }
+        });
+        let save = gtk::Button::with_label("Save as text…");
+        let (w, saved, year) = (self.weak(), text.clone(), s.tax_year);
+        save.connect_clicked(move |_| {
+            if let Some(app) = w.upgrade() {
+                app.save_report(year, &saved);
+            }
+        });
+        buttons.append(&copy);
+        buttons.append(&save);
+        head.append(&buttons);
+        body.append(&head);
+
+        let lines = panel(0);
+        lines.append(&mono("In this report"));
+        lines.append(&line("Income after costs", &self.money_str(t.total_income), false));
+        lines.append(&line("Reliefs", &format!("−{}", self.money_str(t.total_reliefs)), false));
+        lines.append(&line("Taxable income", &self.money_str(t.taxable_income), true));
+        lines.append(&line("Estimated tax", &self.money_str(t.tax_due), false));
+        lines.append(&line("Already deducted", &format!("−{}", self.money_str(t.tax_already_paid)), false));
+        lines.append(&line(if t.balance >= 0 { "Still to pay" } else { "Overpaid" }, &self.money_str(t.balance.abs()), true));
+        body.append(&lines);
+
+        let preview = panel(0);
+        let shown = label(&text, &["report-text"]);
+        shown.set_selectable(true);
+        shown.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+        preview.append(&shown);
+        let group = adw::PreferencesGroup::builder().title("Preview").build();
+        group.add(&preview);
+        body.append(&group);
+        body.append(&label("Reports never leave this device. Copy or save one when you choose.", &["caption", "dim-label"]));
+        self.page("Reports", &format!("{} tax year", s.tax_year), &body, true, None)
+    }
+
+    fn save_report(&self, year: i32, text: &str) {
+        let dialog = gtk::FileDialog::builder().title("Save summary").initial_name(format!("SimpleTax {year}.txt")).build();
+        let (w, text) = (self.weak(), text.to_string());
+        dialog.save(Some(&self.window), gtk::gio::Cancellable::NONE, move |picked| {
+            // Closing the dialog is an error here too, and needs no message.
+            let (Some(app), Ok(file)) = (w.upgrade(), picked) else { return };
+            match file.replace_contents(text.as_bytes(), None, false, gtk::gio::FileCreateFlags::NONE, gtk::gio::Cancellable::NONE) {
+                Ok(_) => app.toast(&format!("Saved {}", file.basename().unwrap_or_default().display())),
+                Err(e) => app.toast(&format!("Couldn't save: {}", e.message())),
+            }
+        });
     }
 
     // ---- income -------------------------------------------------------------
@@ -915,4 +1026,28 @@ fn show_create(window: &adw::ApplicationWindow, vault: Arc<Vault>, can_go_back: 
     back.connect_clicked(move |_| show_lock(&w, v.clone()));
     lock_frame(window, status);
     focus.grab_focus();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_text_matches_the_records() {
+        let dir = std::env::temp_dir().join(format!("simpletax-report-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vault = Vault::open(dir.join("t.db").to_string_lossy().into_owned()).unwrap();
+        let session = vault.create_profile("Ada".into(), "NGN".into(), "246810".into()).unwrap();
+        session.seed_demo().unwrap();
+        let s = session.summary(2026).unwrap();
+        let text = summary_text(&s, "Ada", "NGN");
+        std::fs::remove_dir_all(&dir).ok();
+
+        assert!(text.starts_with("SimpleTax summary · 2026 tax year · Ada\n\nIncome after costs  ₦"), "{text}");
+        assert!(text.contains(&format!("\nEstimated tax       {}\n", format_money(s.tax.tax_due, "NGN"))), "{text}");
+        assert!(text.contains(&format!("\nStill to pay        {}\n", format_money(s.tax.balance, "NGN"))), "{text}");
+        for x in &s.sources {
+            assert!(text.contains(&format!("{}: gross {}", x.source.name, format_money(x.gross, "NGN"))), "{text}");
+        }
+    }
 }

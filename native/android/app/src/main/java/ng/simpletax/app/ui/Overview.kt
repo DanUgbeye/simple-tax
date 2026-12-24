@@ -94,7 +94,7 @@ fun OverviewScreen(model: AppModel, s: Session) {
             Panel {
                 LineItem("Employment income", money(t.employmentGross))
                 LineItem("Side income, after costs", money(t.sideIncomeProfit))
-                LineItem("Total income", money(t.totalIncome), strong = true)
+                LineItem("Income after costs", money(t.totalIncome), strong = true)
                 LineItem("Pension, NHF and NHIS", minus(t.statutoryDeductions))
                 LineItem("Rent relief", minus(t.rentRelief))
                 if (t.otherReliefs > 0) LineItem("Other reliefs", minus(t.otherReliefs))
