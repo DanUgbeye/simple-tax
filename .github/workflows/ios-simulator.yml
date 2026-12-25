@@ -1,0 +1,84 @@
+# Runs the iOS app in Apple's simulator on a GitHub-hosted Mac: no Mac or iPhone needed.
+# Start it from the Actions tab, or push to a branch named ios/<anything>.
+# The run's page then has screenshots, a video and a build to try in a browser. See native/README.md.
+# Mac minutes come out of the account's free Actions allowance quickly, so this isn't run on every push.
+name: iOS simulator
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ios/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVICE: iPhone 17
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    defaults:
+      run:
+        working-directory: native/apple
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            native/target/aarch64-apple-ios-sim
+          key: ios-sim-core-${{ hashFiles('native/Cargo.lock', 'native/core/**', 'native/ffi/src/**') }}
+          restore-keys: ios-sim-core-
+
+      # Booting takes a while, so it happens while the app builds.
+      - name: Start the simulator
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r --arg n "$DEVICE" '[.devices | to_entries[] | select(.key | contains("iOS")) | .key as $os | .value[] | select(.name == $n) | {os: $os, id: .udid}] | sort_by(.os) | last | .id')
+          echo "SIM=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+
+      - name: Build the app
+        run: |
+          ./build-xcframework.sh sim
+          brew install -q xcodegen
+          xcodegen -q
+          set -o pipefail
+          xcodebuild build-for-testing -project SimpleTax.xcodeproj -scheme SimpleTax -destination "id=$SIM" \
+            -derivedDataPath build/dd ARCHS=arm64 2>&1 | tee build/xcodebuild.log | grep -E "error:|warning: .*SimpleTax/|\*\* " | sort -u
+          mkdir -p build/out
+          ditto -c -k --keepParent build/dd/Build/Products/Debug-iphonesimulator/SimpleTax.app build/out/SimpleTax-simulator.zip
+
+      - name: Use the app
+        run: |
+          xcrun simctl bootstatus "$SIM"
+          xcrun simctl status_bar "$SIM" override --time 9:41 --batteryState charged --batteryLevel 100
+          xcrun simctl io "$SIM" recordVideo --codec h264 --force build/out/tour.mp4 & video=$!
+          status=0
+          set -o pipefail
+          xcodebuild test-without-building -project SimpleTax.xcodeproj -scheme SimpleTax -destination "id=$SIM" \
+            -derivedDataPath build/dd -resultBundlePath build/tour.xcresult -parallel-testing-enabled NO 2>&1 \
+            | tee build/test.log | grep -E "error:|Test Case|\*\* " || status=$?
+          kill -INT $video; wait $video || true
+          xcrun xcresulttool export attachments --path build/tour.xcresult --output-path build/shots
+          # Attachments get random file names; the manifest has the real ones.
+          jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' build/shots/manifest.json |
+            while IFS=$'\t' read -r file name; do case $file in *.png) cp "build/shots/$file" "build/out/${name%%_*}.png";; esac; done
+          ls build/out
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulator
+          path: |
+            native/apple/build/out
+            native/apple/build/*.log
+          retention-days: 14
