@@ -92,6 +92,17 @@ xcodegen                   # → SimpleTax.xcodeproj
 open SimpleTax.xcodeproj   # run; tick "-demo" in the scheme for the example profile
 ```
 
+Without a Mac, `apple/simulator.sh` runs on a rented one. It builds the app, taps through it
+in Apple's simulator, and saves screenshots, a video (`tour.mp4`) and a simulator build:
+
+- **Codemagic** (`codemagic.yaml`, 250 free Mac minutes a month): start the *iOS simulator*
+  workflow with **Enable SSH/VNC access** ticked, then open the VNC address it shows to use
+  the simulator yourself.
+- **GitHub Actions** (`.github/workflows/ios-simulator.yml`): run *iOS simulator* from the Actions
+  tab and download `ios-simulator` from the run's page.
+- **In a browser**: upload `SimpleTax-simulator.zip` from either one to
+  [Appetize](https://appetize.io) (free: 30 minutes a month, 3 minutes at a time).
+
 The app's model layer (navigation, unlock, the expenses list, the share text)
 has no SwiftUI in it and is tested against the real core on any machine:
 

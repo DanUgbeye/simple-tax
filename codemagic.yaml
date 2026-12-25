@@ -1,0 +1,25 @@
+# Runs the iOS app in Apple's simulator on a Codemagic Mac: no Mac or iPhone needed.
+# Start it by hand, with "Enable SSH/VNC access" ticked to use the simulator yourself. See native/README.md.
+workflows:
+  ios-simulator:
+    name: iOS simulator
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      xcode: 26.6
+    cache:
+      cache_paths:
+        - ~/.cargo/registry
+        - native/target/aarch64-apple-ios-sim
+    scripts:
+      - name: Install Rust and XcodeGen
+        script: |
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen
+      - name: Run the app
+        script: |
+          . "$HOME/.cargo/env"
+          native/apple/simulator.sh
+    artifacts:
+      - native/apple/build/out/*
+      - native/apple/build/*.log
