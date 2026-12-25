@@ -1,0 +1,61 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SimpleTax for Windows: WinUI 3 on the shared Rust core (through the UniFFI C# bindings).
+       Unpackaged and self-contained; `dotnet publish` makes a NativeAOT build. See native/README.md. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>SimpleTax</RootNamespace>
+    <AssemblyName>SimpleTax</AssemblyName>
+    <Version>0.3.0</Version>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' and '$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <!-- The UI is built in C#, so there is no XAML to compile. -->
+    <DisableXamlGeneratedMain>true</DisableXamlGeneratedMain>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\SimpleTax.ico</ApplicationIcon>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PublishAot>true</PublishAot>
+    <!-- Warnings from the generated bindings. -->
+    <NoWarn>$(NoWarn);CS8981;CS8618;CS0108;CS8625;CS8603</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RustTriple Condition="'$(RuntimeIdentifier)' == 'win-arm64'">aarch64-pc-windows-msvc</RustTriple>
+    <RustTriple Condition="'$(RustTriple)' == ''">x86_64-pc-windows-msvc</RustTriple>
+    <NativeRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))</NativeRoot>
+    <CoreDll>$(NativeRoot)\target\$(RustTriple)\release\simpletax_ffi.dll</CoreDll>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\ffi\bindings\csharp\simpletax_core.cs" Link="Core\simpletax_core.cs" />
+    <Content Include="Assets\SimpleTax.ico" Link="SimpleTax.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
+  </ItemGroup>
+
+  <!-- Builds the Rust core for this architecture first (needs Rust with the MSVC target).
+       Skip with -p:SkipCargo=true when the DLL is already built. -->
+  <Target Name="CargoBuild" BeforeTargets="PrepareForBuild" Condition="'$(SkipCargo)' != 'true' and '$(OS)' == 'Windows_NT'">
+    <Exec Command="cargo build --release -p simpletax-ffi --target $(RustTriple)" WorkingDirectory="$(NativeRoot)" />
+  </Target>
+
+  <!-- Ship the core's DLL next to the app. -->
+  <Target Name="AddCoreDll" AfterTargets="CargoBuild" BeforeTargets="PrepareForBuild" Condition="Exists('$(CoreDll)')">
+    <ItemGroup>
+      <Content Include="$(CoreDll)" Link="simpletax_ffi.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>

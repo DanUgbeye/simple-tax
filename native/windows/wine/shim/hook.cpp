@@ -1,0 +1,13 @@
+#include "fake.h"
+// replaces a library's internal "log this HRESULT" function (ret, line, file, hr) with one that prints
+static HRESULT WINAPI rep(void *ret,UINT line,const char *file,HRESULT hr){ HMODULE m=0; char f[MAX_PATH]="?"; GetModuleHandleExA(6,(char*)ret,&m); GetModuleFileNameA(m,f,MAX_PATH); char*s=strrchr(f,'\\');
+    logf("WIL hr %08x line %u %s from %s+%llx",(unsigned)hr,line,file?file:"",s?s+1:f,(unsigned long long)((char*)ret-(char*)m)); return hr; }
+void patch(const char *dll,DWORD rva){ BYTE *p=(BYTE*)GetModuleHandleA(dll); if(!p) return; p+=rva; if(p[0]==0x48&&p[1]==0xb8&&p[10]==0xff) return; DWORD o; VirtualProtect(p,16,PAGE_EXECUTE_READWRITE,&o); BYTE c[12]={0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0}; void*t=(void*)rep; memcpy(c+2,&t,8); memcpy(p,c,12); VirtualProtect(p,16,o,&o); FlushInstructionCache(GetCurrentProcess(),p,16); }
+// dcompi surface BeginDraw: tell Direct2D which part of the shared atlas this caller owns
+typedef HRESULT (WINAPI *BD)(void*,void*,void*,void*,void*,void*,void*); static BD bd;
+static HRESULT WINAPI beginDraw(void *self,RECT *r,GUID *iid,void *out,POINT *off,void *x){ HRESULT hr=bd(self,r,iid,0,out,off,x);
+    if(SUCCEEDED(hr)&&r&&off&&iid->Data1==0xcafcb56c){ RECT c={off->x-1,off->y-1,off->x+r->right-r->left+1,off->y+r->bottom-r->top+1}; static void (WINAPI *p)(const RECT*); if(!p) p=(decltype(p))(void*)GetProcAddress(GetModuleHandleA("d2d1"),"wine_d2d_set_pending_clip"); if(p) p(&c); static int n; if(n++<4) logf("surface clip %ld,%ld-%ld,%ld",c.left,c.top,c.right,c.bottom); } return hr; }
+static HRESULT WINAPI beginDraw2(void *self,RECT *r,GUID *iid,void *out,POINT *off){ return beginDraw(self,r,iid,out,off,0); }
+static void jump(const char *dll,DWORD rva,void *t){ BYTE *p=(BYTE*)GetModuleHandleA(dll); if(!p) return; p+=rva; if(p[0]==0x48&&p[1]==0xb8&&p[10]==0xff) return; DWORD o; VirtualProtect(p,16,PAGE_EXECUTE_READWRITE,&o); BYTE c[12]={0x48,0xb8,0,0,0,0,0,0,0,0,0xff,0xe0}; memcpy(c+2,&t,8); memcpy(p,c,12); VirtualProtect(p,16,o,&o); FlushInstructionCache(GetCurrentProcess(),p,16); }
+void patchall(){ if(HMODULE m=GetModuleHandleA("dcompi.dll")){ bd=(BD)((BYTE*)m+0x427b0); jump("dcompi.dll",0x42780,(void*)beginDraw); jump("dcompi.dll",0x423b0,(void*)beginDraw2);
+    BYTE *q=(BYTE*)m+0xfa04; if(q[0]==0x48&&q[1]==0x3d&&*(DWORD*)(q+2)==0xfa0){ DWORD o; VirtualProtect(q,6,PAGE_EXECUTE_READWRITE,&o); *(DWORD*)(q+2)=0x7fffffff; VirtualProtect(q,6,o,&o); logf("batch heaps kept"); } } patch("Microsoft.UI.Windowing.Core.dll",0x3a70); patch("dcompi.dll",0x4110); patch("dcompi.dll",0x4a160); patch("dwmcorei.dll",0xadb0); patch("dwmcorei.dll",0x35970); patch("Microsoft.ui.xaml.dll",0x286424); }
