@@ -18,13 +18,23 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
+    System.getenv("ANDROID_KEYSTORE_FILE")?.let { path ->
+        signingConfigs.create("release") {
+            storeFile = file(path)
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = "simpletax"
+            keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Proof of concept: signed with the debug key so it installs. Use a real key to ship.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without a release key (docs/releasing.md) it's signed with this machine's debug key: it installs,
+            // but can't update a copy signed with another key.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

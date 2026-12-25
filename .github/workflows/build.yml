@@ -1,0 +1,179 @@
+# Tests and builds every app. Runs when a pull request into staging or main is opened or updated,
+# and never for work on development. release.yml uses it too. See docs/releasing.md.
+name: Build
+
+on:
+  pull_request:
+    branches: [staging, main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: corepack enable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: scripts/version.sh check
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # After the build: the packages type-check against each other's output.
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm check:tax
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-deb
+            native/target
+          key: linux-${{ hashFiles('native/Cargo.lock') }}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libgtk-4-dev libadwaita-1-dev
+      - run: command -v cargo-deb || cargo install --locked cargo-deb
+      - run: cargo test --release -p simpletax-core -p simpletax
+      - name: Model layers of the iOS and Windows apps
+        run: |
+          (cd .. && dotnet new globaljson --sdk-version 9.0.300 --roll-forward latestFeature)
+          apple/Tests/linux/run.sh
+          windows/Tests/run.sh
+      # The cache can hold an older .deb.
+      - run: rm -rf target/debian && cargo deb -p simpletax --deb-revision ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: native/target/debian/*.deb
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Without these secrets the APK gets a throwaway key: it installs, but can't update an older one.
+      ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    defaults:
+      run:
+        working-directory: native/android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            native/target
+          key: android-${{ hashFiles('native/Cargo.lock') }}
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: command -v cargo-ndk || cargo install --locked cargo-ndk
+      - name: Signing key
+        run: |
+          if [ -n "$ANDROID_KEYSTORE" ]; then
+            echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ANDROID_KEYSTORE secret, so this APK can't update an installed one. See docs/releasing.md."
+          fi
+      - run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+      - run: cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/simpletax-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: ${{ runner.temp }}/simpletax-android.apk
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.nuget/packages
+            native/target
+          key: windows-${{ hashFiles('native/Cargo.lock', 'native/windows/SimpleTax/SimpleTax.csproj') }}
+      - run: dotnet new globaljson --sdk-version 9.0.300 --roll-forward latestFeature
+      - run: dotnet publish native/windows/SimpleTax -c Release -r win-x64 -o out/SimpleTax
+      - name: Open the app
+        run: |
+          $app = Start-Process out\SimpleTax\SimpleTax.exe -ArgumentList '--demo' -PassThru
+          Start-Sleep 15
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          try {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $img.Save("$pwd\out\windows.png")
+          } catch { Write-Host "::warning::No screenshot: $_" }
+          if ($app.HasExited) { throw "The app closed by itself, with code $($app.ExitCode)" }
+          Stop-Process $app
+      - run: Compress-Archive out\SimpleTax out\simpletax-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: out/simpletax-windows-x64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-windows
+          path: out/windows.png
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            native/target/aarch64-apple-ios-sim
+          key: ios-${{ hashFiles('native/Cargo.lock', 'native/core/**', 'native/ffi/src/**') }}
+          restore-keys: ios-
+      - run: brew install -q xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+      # Taps through the app in the simulator and saves screenshots and a video.
+      - run: native/apple/simulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-ios
+          path: |
+            native/apple/build/out/*.png
+            native/apple/build/out/*.mp4
+            native/apple/build/*.log
+      - run: mv native/apple/build/out/SimpleTax-simulator.zip simpletax-ios-simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-ios
+          path: simpletax-ios-simulator.zip
+          if-no-files-found: error

@@ -98,8 +98,8 @@ in Apple's simulator, and saves screenshots, a video (`tour.mp4`) and a simulato
 - **Codemagic** (`codemagic.yaml`, 250 free Mac minutes a month): start the *iOS simulator*
   workflow with **Enable SSH/VNC access** ticked, then open the VNC address it shows to use
   the simulator yourself.
-- **GitHub Actions** (`.github/workflows/ios-simulator.yml`): run *iOS simulator* from the Actions
-  tab and download `ios-simulator` from the run's page.
+- **GitHub Actions** (`.github/workflows/build.yml`): runs for pull requests into `staging` and `main`.
+  The run's page has the screenshots and video (`screens-ios`) and the build (`release-ios`).
 - **In a browser**: upload `SimpleTax-simulator.zip` from either one to
   [Appetize](https://appetize.io) (free: 30 minutes a month, 3 minutes at a time).
 
