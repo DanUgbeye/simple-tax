@@ -1,0 +1,63 @@
+# Publishes after a pull request is merged. staging: a beta. main: the release, once per version.
+# See docs/releasing.md.
+name: Release
+
+on:
+  push:
+    branches: [staging, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      new: ${{ steps.v.outputs.new }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=v$(scripts/version.sh)
+          new=true
+          if [ "$GITHUB_REF_NAME" = staging ]; then
+            tag=$tag-beta.$GITHUB_RUN_NUMBER
+          elif gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            new=false
+            echo "::notice::$tag is already out, so nothing is released. Raise the version with scripts/version.sh set X.Y.Z."
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: files
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          beta=()
+          [ "$GITHUB_REF_NAME" = main ] || beta=(--prerelease)
+          gh release create "$TAG" files/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SimpleTax ${TAG#v}" --generate-notes "${beta[@]}"

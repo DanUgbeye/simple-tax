@@ -51,6 +51,11 @@ records, keep it off any remote. Override its location with `DATA_DIR`.
   profile directly, or in any profile — say on a new machine — with the passcode or
   recovery code the profile had when the backup was made. Keep that code with them.
 
+## Releasing
+
+Work goes to `development`, then by pull request to `staging` (betas) and `main` (releases).
+See [docs/releasing.md](docs/releasing.md).
+
 ## Before you trust a number
 
 The tax bands live in `packages/core/src/configs/tax-2026.json` and ship

@@ -29,3 +29,7 @@ yarn-error.log*
 # local tax data — never commit this
 /data
 native/target/
+
+# signing keys — never commit these
+*.jks
+*.keystore

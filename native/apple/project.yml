@@ -36,6 +36,18 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+  # Taps through the app in the simulator (see .github/workflows/ios-simulator.yml).
+  SimpleTaxUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/ui
+    dependencies:
+      - target: SimpleTax
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ng.simpletax.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   SimpleTax:
     build:
@@ -46,3 +58,6 @@ schemes:
       # Tick this in the scheme to open straight onto the example profile.
       commandLineArguments:
         "-demo": false
+    test:
+      targets:
+        - SimpleTaxUITests

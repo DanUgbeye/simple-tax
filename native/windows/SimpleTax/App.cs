@@ -18,6 +18,9 @@ public partial class App : Application, IXamlMetadataProvider {
     public IXamlType GetXamlType(string fullName) => meta.GetXamlType(fullName);
     public XmlnsDefinition[] GetXmlnsDefinitions() => meta.GetXmlnsDefinitions();
 
+    // WinUI otherwise closes the app with only a number (0xC000027B).
+    public App() => UnhandledException += (_, e) => Console.Error.WriteLine($"{e.Message}\n{e.Exception}");
+
     protected override void OnLaunched(LaunchActivatedEventArgs args) {
         Resources.MergedDictionaries.Add(new XamlControlsResources());
         Theme.Apply(Resources);

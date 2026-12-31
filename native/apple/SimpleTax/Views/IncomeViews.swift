@@ -6,49 +6,51 @@ struct IncomeView: View {
 
     var body: some View {
         let _ = model.revision
-        let s = model.session!
-        Group {
-            switch Result(catching: { (try s.summary(taxYear: model.year), try s.payouts(taxYear: model.year), try s.payslips(taxYear: model.year)) }) {
-            case .success(let (sum, payouts, slips)):
-                let costs = sum.sources.reduce(Int64(0)) { $0 + $1.deductibleCosts }
-                List {
-                    Section {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Mono("Total gross · \(String(sum.taxYear))")
-                            AmountText(minor: sum.totalGross)
-                        }
-                        HStack {
-                            VStack(alignment: .leading) { Mono("Costs"); Text(model.short(costs)).monospacedDigit() }
-                            Spacer()
-                            VStack(alignment: .leading) { Mono("Net kept"); Text(model.short(sum.totalGross - costs)).monospacedDigit().foregroundStyle(Color.action) }
-                            Spacer()
-                        }
-                    }
-                    Section {
-                        ForEach(sum.sources, id: \.source.id) { sy in
-                            let id = sy.source.id
-                            let count = sy.source.kind == .salaried
-                                ? plural(slips.filter { $0.sourceId == id }.count, "payslip")
-                                : plural(payouts.filter { $0.sourceId == id }.count, "payout")
-                            NavigationLink(value: Route.source(id)) {
-                                SourceYearRow(sy: sy, value: model.short(sy.net), note: "gross \(model.short(sy.gross))", subtitle: "\(kindLabel(sy.source.kind)) · \(count)")
+        if let s = model.session {
+            Group {
+                switch Result(catching: { (try s.summary(taxYear: model.year), try s.payouts(taxYear: model.year), try s.payslips(taxYear: model.year)) }) {
+                case .success(let (sum, payouts, slips)):
+                    let costs = sum.sources.reduce(Int64(0)) { $0 + $1.deductibleCosts }
+                    List {
+                        Section {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Mono("Total gross · \(String(sum.taxYear))")
+                                AmountText(minor: sum.totalGross)
+                            }
+                            HStack {
+                                VStack(alignment: .leading) { Mono("Costs"); Text(model.short(costs)).monospacedDigit() }
+                                Spacer()
+                                VStack(alignment: .leading) { Mono("Net kept"); Text(model.short(sum.totalGross - costs)).monospacedDigit().foregroundStyle(Color.action) }
+                                Spacer()
                             }
                         }
-                        if sum.sources.isEmpty { Text("No sources yet. Add your job or a business with +.").foregroundStyle(.secondary) }
-                    } header: {
-                        SectionHeader(text: "Sources · \(sum.sources.count)")
-                    } footer: {
-                        Text("Each source keeps its own payouts or payslips and costs. Freelance losses stay inside their source.")
+                        Section {
+                            ForEach(sum.sources, id: \.source.id) { sy in
+                                let id = sy.source.id
+                                let count = sy.source.kind == .salaried
+                                    ? plural(slips.filter { $0.sourceId == id }.count, "payslip")
+                                    : plural(payouts.filter { $0.sourceId == id }.count, "payout")
+                                NavigationLink(value: Route.source(id)) {
+                                    SourceYearRow(sy: sy, value: model.short(sy.net), note: "gross \(model.short(sy.gross))", subtitle: "\(kindLabel(sy.source.kind)) · \(count)")
+                                }
+                            }
+                            if sum.sources.isEmpty { Text("No sources yet. Add your job or a business with +.").foregroundStyle(.secondary) }
+                        } header: {
+                            SectionHeader(text: "Sources · \(sum.sources.count)")
+                        } footer: {
+                            Text("Each source keeps its own payouts or payslips and costs. Freelance losses stay inside their source.")
+                        }
                     }
+                    .listStyle(.insetGrouped)
+                    .listSectionSpacing(16)
+                case .failure(let e):
+                    LoadError(error: e)
                 }
-                .listStyle(.insetGrouped)
-            case .failure(let e):
-                LoadError(error: e)
             }
+            .navigationTitle("Income")
+            .rootToolbar(model) { adding = true }
+            .sheet(isPresented: $adding) { NewSourceForm() }
         }
-        .navigationTitle("Income")
-        .rootToolbar(model) { adding = true }
-        .sheet(isPresented: $adding) { NewSourceForm() }
     }
 }
 
@@ -60,28 +62,29 @@ struct SourceView: View {
 
     var body: some View {
         let _ = model.revision
-        let s = model.session!
-        let y = model.year
-        Group {
-            switch Result(catching: { () throws -> (Source, SourceYear?, [Payout], [Payslip], [Expense]) in
-                guard let source = try s.sources().first(where: { $0.id == id }) else { throw FormError("This source is gone.") }
-                return (source,
-                        try s.summary(taxYear: y).sources.first { $0.source.id == id },
-                        try s.payouts(taxYear: y).filter { $0.sourceId == id }.sorted { $0.date > $1.date },
-                        try s.payslips(taxYear: y).filter { $0.sourceId == id },
-                        try s.expenses(taxYear: y).filter { $0.sourceId == id }.sorted { $0.date > $1.date })
-            }) {
-            case .success(let (source, sy, payouts, slips, costs)):
-                content(source, sy, payouts, slips, costs)
-                    .navigationTitle(source.name)
-                    .sheet(isPresented: $recording) {
-                        if source.kind == .salaried { PayslipForm(source: source) } else { PayoutForm(source: source) }
-                    }
-            case .failure(let e):
-                LoadError(error: e)
+        if let s = model.session {
+            let y = model.year
+            Group {
+                switch Result(catching: { () throws -> (Source, SourceYear?, [Payout], [Payslip], [Expense]) in
+                    guard let source = try s.sources().first(where: { $0.id == id }) else { throw FormError("This source is gone.") }
+                    return (source,
+                            try s.summary(taxYear: y).sources.first { $0.source.id == id },
+                            try s.payouts(taxYear: y).filter { $0.sourceId == id }.sorted { $0.date > $1.date },
+                            try s.payslips(taxYear: y).filter { $0.sourceId == id },
+                            try s.expenses(taxYear: y).filter { $0.sourceId == id }.sorted { $0.date > $1.date })
+                }) {
+                case .success(let (source, sy, payouts, slips, costs)):
+                    content(source, sy, payouts, slips, costs)
+                        .navigationTitle(source.name)
+                        .sheet(isPresented: $recording) {
+                            if source.kind == .salaried { PayslipForm(source: source) } else { PayoutForm(source: source) }
+                        }
+                case .failure(let e):
+                    LoadError(error: e)
+                }
             }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { YearMenu() } }
         }
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { YearMenu() } }
     }
 
     private func content(_ source: Source, _ sy: SourceYear?, _ payouts: [Payout], _ slips: [Payslip], _ costs: [Expense]) -> some View {
@@ -150,8 +153,7 @@ struct SourceView: View {
                 Button {
                     if tab == 1 { model.draft = ExpenseDraft(sourceId: id) } else { recording = true }
                 } label: {
-                    Label(tab == 1 ? "Add expense" : (salaried ? "Add payslip" : "Record payout"), systemImage: "plus")
-                        .font(.headline).frame(maxWidth: .infinity)
+                    WideLabel(text: tab == 1 ? "Add expense" : (salaried ? "Add payslip" : "Record payout"), symbol: "plus")
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -160,6 +162,7 @@ struct SourceView: View {
             .listRowInsets(EdgeInsets())
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(16)
     }
 
     private func stat(_ label: String, _ value: String, accent: Bool) -> some View {
@@ -177,55 +180,58 @@ struct PayoutView: View {
 
     var body: some View {
         let _ = model.revision
-        Group {
-            switch Result(catching: { try model.session!.payoutDetail(id: id) }) {
-            case .success(let d):
-                let p = d.payout
-                List {
-                    Section {
-                        Text([p.description, longDate(p.date)].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-
-                    Section {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Mono("Net kept")
-                            AmountText(minor: d.net)
+        if let s = model.session {
+            Group {
+                switch Result(catching: { try s.payoutDetail(id: id) }) {
+                case .success(let d):
+                    let p = d.payout
+                    List {
+                        Section {
+                            Text([p.description, longDate(p.date)].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
                         }
-                        LineItem(label: "Gross received", value: model.money(p.grossAmount))
-                        LineItem(label: "− Linked job costs", value: model.minus(d.linkedTotal))
-                        LineItem(label: "= Net kept", value: model.money(d.net), strong: true)
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Withholding credit")
-                                Text("Offsets your tax bill. Not subtracted.").font(.caption).foregroundStyle(.secondary)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+
+                        Section {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Mono("Net kept")
+                                AmountText(minor: d.net)
                             }
-                            Spacer()
-                            Text(model.money(p.whtDeducted)).monospacedDigit()
+                            LineItem(label: "Gross received", value: model.money(p.grossAmount))
+                            LineItem(label: "− Linked job costs", value: model.minus(d.linkedTotal))
+                            LineItem(label: "= Net kept", value: model.money(d.net), strong: true)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Withholding credit")
+                                    Text("Offsets your tax bill. Not subtracted.").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(model.money(p.whtDeducted)).monospacedDigit()
+                            }
                         }
-                    }
 
-                    Section {
-                        ForEach(d.linkedExpenses, id: \.id) { e in
-                            let year = e.date.prefix(4)
-                            RecordRow(title: e.description,
-                                      subtitle: shortDate(e.date) + (year != p.date.prefix(4) ? " · deducted in \(year)" : (e.vendor.map { " · \($0)" } ?? "")),
-                                      value: model.short(e.amount), symbol: categorySymbol(e.category))
+                        Section {
+                            ForEach(d.linkedExpenses, id: \.id) { e in
+                                let year = e.date.prefix(4)
+                                RecordRow(title: e.description,
+                                          subtitle: shortDate(e.date) + (year != p.date.prefix(4) ? " · deducted in \(year)" : (e.vendor.map { " · \($0)" } ?? "")),
+                                          value: model.short(e.amount), symbol: categorySymbol(e.category))
+                            }
+                            if d.linkedExpenses.isEmpty { Text("No costs linked yet.").foregroundStyle(.secondary) }
+                        } header: {
+                            SectionHeader(text: "Linked expenses · \(d.linkedExpenses.count)", action: "Add") {
+                                model.draft = ExpenseDraft(sourceId: p.sourceId, payoutId: p.id)
+                            }
+                        } footer: {
+                            Text("Linked costs reduce this payout's profit. They still count once, in the year they were paid.")
                         }
-                        if d.linkedExpenses.isEmpty { Text("No costs linked yet.").foregroundStyle(.secondary) }
-                    } header: {
-                        SectionHeader(text: "Linked expenses · \(d.linkedExpenses.count)", action: "Add") {
-                            model.draft = ExpenseDraft(sourceId: p.sourceId, payoutId: p.id)
-                        }
-                    } footer: {
-                        Text("Linked costs reduce this payout's profit. They still count once, in the year they were paid.")
                     }
+                    .listStyle(.insetGrouped)
+                    .listSectionSpacing(16)
+                    .navigationTitle(p.client)
+                case .failure(let e):
+                    LoadError(error: e)
                 }
-                .listStyle(.insetGrouped)
-                .navigationTitle(p.client)
-            case .failure(let e):
-                LoadError(error: e)
             }
         }
     }
