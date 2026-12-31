@@ -16,6 +16,8 @@
     <!-- The UI is built in C#, so there is no XAML to compile. -->
     <DisableXamlGeneratedMain>true</DisableXamlGeneratedMain>
     <WindowsPackageType>None</WindowsPackageType>
+    <!-- Without this, publishing leaves out SimpleTax.pri and the app closes at start: WinUI can't find its styles. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationManifest>app.manifest</ApplicationManifest>

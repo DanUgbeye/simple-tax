@@ -123,7 +123,7 @@ jobs:
       - run: dotnet publish native/windows/SimpleTax -c Release -r win-x64 -o out/SimpleTax
       - name: Open the app
         run: |
-          $app = Start-Process out\SimpleTax\SimpleTax.exe -ArgumentList '--demo' -PassThru
+          $app = Start-Process out\SimpleTax\SimpleTax.exe -ArgumentList '--demo' -PassThru -RedirectStandardError out\error.txt
           Start-Sleep 15
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           try {
@@ -132,7 +132,11 @@ jobs:
             [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
             $img.Save("$pwd\out\windows.png")
           } catch { Write-Host "::warning::No screenshot: $_" }
-          if ($app.HasExited) { throw "The app closed by itself, with code $($app.ExitCode)" }
+          if ($app.HasExited) {
+            Get-Content out\error.txt
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2 } -MaxEvents 3 -ErrorAction SilentlyContinue | Format-List Message
+            throw "The app closed by itself, with code $($app.ExitCode)"
+          }
           Stop-Process $app
       - run: Compress-Archive out\SimpleTax out\simpletax-windows-x64.zip
       - uses: actions/upload-artifact@v4
