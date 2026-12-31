@@ -7,57 +7,59 @@ struct ExpensesView: View {
 
     var body: some View {
         let _ = model.revision
-        let s = model.session!
-        Group {
-            switch Result(catching: { (try s.expenses(taxYear: model.year), try s.sources(), try s.payouts(taxYear: nil)) }) {
-            case .success(let (all, sources, payouts)):
-                let groups = expenseGroups(all, sources: sources, payouts: payouts, filter: filter, query: query)
-                let rows = groups.flatMap(\.rows)
-                List {
-                    Section {
-                        Chips(items: ExpenseFilter.allCases, label: \.rawValue, selection: $filter)
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-
-                    Section {
-                        HStack(alignment: .lastTextBaseline) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Mono("Total costs · \(String(model.year))")
-                                Text(model.short(rows.reduce(0) { $0 + $1.expense.amount })).font(.title2.bold()).monospacedDigit()
-                            }
-                            Spacer()
-                            Text(plural(rows.count, "expense")).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-
-                    ForEach(groups) { g in
+        if let s = model.session {
+            Group {
+                switch Result(catching: { (try s.expenses(taxYear: model.year), try s.sources(), try s.payouts(taxYear: nil)) }) {
+                case .success(let (all, sources, payouts)):
+                    let groups = expenseGroups(all, sources: sources, payouts: payouts, filter: filter, query: query)
+                    let rows = groups.flatMap(\.rows)
+                    List {
                         Section {
-                            ForEach(g.rows) { r in
-                                RecordRow(title: r.expense.description, subtitle: "\(r.source) · \(r.how)",
-                                          value: model.short(r.expense.amount), note: shortDate(r.expense.date),
-                                          symbol: categorySymbol(r.expense.category))
+                            Chips(items: ExpenseFilter.allCases, label: \.rawValue, selection: $filter)
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+
+                        Section {
+                            HStack(alignment: .lastTextBaseline) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Mono("Total costs · \(String(model.year))")
+                                    Text(model.short(rows.reduce(0) { $0 + $1.expense.amount })).font(.title2.bold()).monospacedDigit()
+                                }
+                                Spacer()
+                                Text(plural(rows.count, "expense")).font(.footnote).foregroundStyle(.secondary)
                             }
-                        } header: {
-                            Mono(g.month)
+                        }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))  // clear of the rounded corners
+
+                        ForEach(groups) { g in
+                            Section {
+                                ForEach(g.rows) { r in
+                                    RecordRow(title: r.expense.description, subtitle: "\(r.source) · \(r.how)",
+                                              value: model.short(r.expense.amount), note: shortDate(r.expense.date),
+                                              symbol: categorySymbol(r.expense.category))
+                                }
+                            } header: {
+                                Mono(g.month)
+                            }
+                        }
+                        if rows.isEmpty {
+                            Text(all.isEmpty ? "No expenses this year. Add one with +." : "Nothing matches.")
+                                .foregroundStyle(.secondary)
+                                .listRowBackground(Color.clear)
                         }
                     }
-                    if rows.isEmpty {
-                        Text(all.isEmpty ? "No expenses this year. Add one with +." : "Nothing matches.")
-                            .foregroundStyle(.secondary)
-                            .listRowBackground(Color.clear)
-                    }
+                    .listStyle(.insetGrouped)
+                    .listSectionSpacing(16)
+                case .failure(let e):
+                    LoadError(error: e)
                 }
-                .listStyle(.insetGrouped)
-            case .failure(let e):
-                LoadError(error: e)
             }
+            .searchable(text: $query, prompt: "Search expenses")
+            .navigationTitle("Expenses")
+            .rootToolbar(model) { model.draft = ExpenseDraft() }
         }
-        .searchable(text: $query, prompt: "Search expenses")
-        .navigationTitle("Expenses")
-        .rootToolbar(model) { model.draft = ExpenseDraft() }
     }
 }
 
@@ -77,72 +79,73 @@ struct NewExpenseView: View {
     @FocusState private var amountFocused: Bool
 
     var body: some View {
-        let s = model.session!
-        let sources = ((try? s.sources()) ?? []).filter { !$0.archived }
-        let payouts = ((try? s.payouts(taxYear: nil)) ?? []).filter { $0.sourceId == sourceId }.sorted { $0.date > $1.date }
-        NavigationStack {
-            Form {
-                Section {
-                    VStack(spacing: 4) {
-                        Mono("Amount")
-                        HStack(alignment: .firstTextBaseline, spacing: 2) {
-                            Text(amountParts(minor: 0, currency: model.currency).symbol).font(.system(size: 26, weight: .semibold)).foregroundStyle(.secondary)
-                            TextField("0", text: $amount)
-                                .keyboardType(.decimalPad)
-                                .font(.system(size: 44, weight: .bold))
-                                .monospacedDigit()
-                                .fixedSize()
-                                .focused($amountFocused)
+        if let s = model.session {
+            let sources = ((try? s.sources()) ?? []).filter { !$0.archived }
+            let payouts = ((try? s.payouts(taxYear: nil)) ?? []).filter { $0.sourceId == sourceId }.sorted { $0.date > $1.date }
+            NavigationStack {
+                Form {
+                    Section {
+                        VStack(spacing: 4) {
+                            Mono("Amount")
+                            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                                Text(amountParts(minor: 0, currency: model.currency).symbol).font(.system(size: 26, weight: .semibold)).foregroundStyle(.secondary)
+                                TextField("0", text: $amount)
+                                    .keyboardType(.decimalPad)
+                                    .font(.system(size: 44, weight: .bold))
+                                    .monospacedDigit()
+                                    .fixedSize()
+                                    .focused($amountFocused)
+                            }
+                            Text("Deducted in \(isoDate(date).prefix(4)), the year it was paid").font(.footnote).foregroundStyle(.secondary)
                         }
-                        Text("Deducted in \(isoDate(date).prefix(4)), the year it was paid").font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
-                }
-                .listRowBackground(Color.clear)
+                    .listRowBackground(Color.clear)
 
-                Section {
-                    TextField("Description", text: $description, prompt: Text("Domain + hosting"))
-                    DatePicker("Date paid", selection: $date, displayedComponents: .date)
-                    TextField("Paid to", text: $vendor, prompt: Text("Paid to (optional)"))
-                }
+                    Section {
+                        TextField("Description", text: $description, prompt: Text("Domain + hosting"))
+                        DatePicker("Date paid", selection: $date, displayedComponents: .date)
+                        TextField("Paid to", text: $vendor, prompt: Text("Paid to (optional)"))
+                    }
 
-                Section {
-                    Picker("Source", selection: $sourceId) {
-                        ForEach(sources, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                    Section {
+                        Picker("Source", selection: $sourceId) {
+                            ForEach(sources, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                        }
+                        Picker("Linked payout", selection: $payoutId) {
+                            Text("None").tag(Int64?.none)
+                            ForEach(payouts, id: \.id) { p in Text("\(p.client) · \(shortDate(p.date))").tag(Optional(p.id)) }
+                        }
+                        .disabled(payouts.isEmpty)
+                        Picker("Category", selection: $category) {
+                            ForEach(categories, id: \.key) { Text($0.label).tag($0.key) }
+                        }
+                    } header: {
+                        Mono("Income source")
+                    } footer: {
+                        Text("Linked costs reduce that payout's profit. They keep their own payment year.")
                     }
-                    Picker("Linked payout", selection: $payoutId) {
-                        Text("None").tag(Int64?.none)
-                        ForEach(payouts, id: \.id) { p in Text("\(p.client) · \(shortDate(p.date))").tag(Optional(p.id)) }
-                    }
-                    .disabled(payouts.isEmpty)
-                    Picker("Category", selection: $category) {
-                        ForEach(categories, id: \.key) { Text($0.label).tag($0.key) }
-                    }
-                } header: {
-                    Mono("Income source")
-                } footer: {
-                    Text("Linked costs reduce that payout's profit. They keep their own payment year.")
-                }
 
-                if let error {
-                    Section { Text(error).foregroundStyle(.red) }
+                    if let error {
+                        Section { Text(error).foregroundStyle(.red) }
+                    }
                 }
-            }
-            .navigationTitle("New expense")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).fontWeight(.semibold) }
-            }
-            .onAppear {
-                if sourceId == nil {
-                    sourceId = draft.sourceId ?? sources.first { $0.kind == .freelance }?.id ?? sources.first?.id
-                    payoutId = draft.payoutId
+                .navigationTitle("New expense")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).fontWeight(.semibold) }
                 }
-                amountFocused = true
-            }
-            .onChange(of: sourceId) { oldValue, _ in
-                if oldValue != nil { payoutId = nil }
+                .onAppear {
+                    if sourceId == nil {
+                        sourceId = draft.sourceId ?? sources.first { $0.kind == .freelance }?.id ?? sources.first?.id
+                        payoutId = draft.payoutId
+                    }
+                    amountFocused = true
+                }
+                .onChange(of: sourceId) { oldValue, _ in
+                    if oldValue != nil { payoutId = nil }
+                }
             }
         }
     }

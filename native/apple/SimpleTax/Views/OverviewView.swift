@@ -5,14 +5,16 @@ struct OverviewView: View {
 
     var body: some View {
         let _ = model.revision
-        Group {
-            switch Result(catching: { try model.session!.summary(taxYear: model.year) }) {
-            case .success(let sum): content(sum)
-            case .failure(let e): LoadError(error: e)
+        if let s = model.session {
+            Group {
+                switch Result(catching: { try s.summary(taxYear: model.year) }) {
+                case .success(let sum): content(sum)
+                case .failure(let e): LoadError(error: e)
+                }
             }
+            .navigationTitle("Overview")
+            .rootToolbar(model)
         }
-        .navigationTitle("Overview")
-        .rootToolbar(model)
     }
 
     private func content(_ sum: Summary) -> some View {
@@ -21,10 +23,12 @@ struct OverviewView: View {
             if t.configMissing || !t.verified {
                 Section {
                     NavigationLink(value: Route.settings) {
-                        Label(t.configMissing ? "No tax rules for \(String(sum.taxYear)) yet. Totals only." : "Tax bands not verified yet. Estimates only.",
-                              systemImage: "exclamationmark.triangle")
-                            .font(.subheadline)
-                            .foregroundStyle(.orange)
+                        Label {
+                            Text(t.configMissing ? "No tax rules for \(String(sum.taxYear)) yet. Totals only." : "Tax bands not verified yet. Estimates only.")
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                        }
+                        .font(.subheadline)
                     }
                 }
                 .listRowBackground(Color.orange.opacity(0.12))
@@ -83,6 +87,7 @@ struct OverviewView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(16)
     }
 
     private func tile(_ label: String, _ value: String, _ note: String, accent: Bool) -> some View {

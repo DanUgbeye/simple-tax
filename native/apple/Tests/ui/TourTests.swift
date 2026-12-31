@@ -60,8 +60,22 @@ final class TourTests: XCTestCase {
     func testDarkMode() {
         XCUIDevice.shared.appearance = .dark
         defer { XCUIDevice.shared.appearance = .light }
+        app.terminate()
+        app.launch()
         XCTAssertTrue(app.staticTexts["Overview"].firstMatch.waitForExistence(timeout: 20))
         shot("14-overview-dark")
+        XCTAssertLessThan(brightness(), 0.4, "the screen is dark")
+    }
+
+    /// The screen's average brightness, 0 to 1.
+    private func brightness() -> Double {
+        var pixel: UInt8 = 255
+        guard let image = XCUIScreen.main.screenshot().image.cgImage,
+              let c = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return 1 }
+        c.interpolationQuality = .high
+        c.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Double(pixel) / 255
     }
 
     private func tab(_ name: String) {

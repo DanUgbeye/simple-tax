@@ -155,7 +155,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: |
             ~/.cargo/registry
@@ -167,6 +168,14 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
       # Taps through the app in the simulator and saves screenshots and a video.
       - run: native/apple/simulator.sh
+      # Kept even when the tour fails: building the core takes ten minutes.
+      - uses: actions/cache/save@v4
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            native/target/aarch64-apple-ios-sim
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

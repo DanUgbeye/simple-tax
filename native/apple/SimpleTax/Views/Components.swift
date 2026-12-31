@@ -34,7 +34,8 @@ struct Mono: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text.uppercased()).font(.system(size: 11, weight: .medium, design: .monospaced)).tracking(1.2).foregroundStyle(.secondary)
+        Text(text.uppercased()).font(.system(size: 11, weight: .medium, design: .monospaced)).tracking(1.2)
+            .foregroundStyle(Color(.secondaryLabel))  // plain .secondary fades twice in a section header
     }
 }
 
@@ -94,6 +95,17 @@ struct RecordRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// The inside of a full-width button. In a List, a Label's icon takes the accent colour and vanishes on it.
+struct WideLabel: View {
+    let text: String
+    let symbol: String
+
+    var body: some View {
+        HStack(spacing: 8) { Image(systemName: symbol); Text(text) }
+            .font(.headline).foregroundStyle(.white).frame(maxWidth: .infinity)
     }
 }
 
