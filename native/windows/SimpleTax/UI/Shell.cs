@@ -33,7 +33,10 @@ sealed partial class Shell {
         var mica = MicaController.IsSupported();
         if (mica) Window.SystemBackdrop = new MicaBackdrop();
         Window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "SimpleTax.ico"));
-        Window.AppWindow.Resize(new SizeInt32(1240, 860));
+        // Centred, and never bigger than the screen.
+        var screen = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(Window.AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).WorkArea;
+        int width = Math.Min(1240, screen.Width), height = Math.Min(860, screen.Height);
+        Window.AppWindow.MoveAndResize(new RectInt32(screen.X + (screen.Width - width) / 2, screen.Y + (screen.Height - height) / 2, width, height));
         Window.AppWindow.TitleBar.PreferredHeightOption = Microsoft.UI.Windowing.TitleBarHeightOption.Tall;
 
         var titleBar = Ui.HStack(12, Ui.Mark(18), Ui.Text("SimpleTax", "CaptionTextBlockStyle", wrap: false));
