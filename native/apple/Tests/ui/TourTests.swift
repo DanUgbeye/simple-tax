@@ -57,11 +57,8 @@ final class TourTests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Overview"].waitForExistence(timeout: 10), "the right passcode unlocks")
     }
 
+    /// Needs the simulator in dark mode already; simulator.sh does that.
     func testDarkMode() {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        app.terminate()
-        app.launch()
         XCTAssertTrue(app.staticTexts["Overview"].firstMatch.waitForExistence(timeout: 20))
         shot("14-overview-dark")
         XCTAssertLessThan(brightness(), 0.4, "the screen is dark")

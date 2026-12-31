@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 device=${DEVICE:-iPhone 17}
-rm -rf build/out build/shots build/tour.xcresult; mkdir -p build/out
+rm -rf build/out build/shots build/*.xcresult; mkdir -p build/out build/shots
 
 echo "== Start the simulator ($device)"
 # Booting takes a while, so it happens while the app builds.
@@ -33,18 +33,27 @@ set -m  # without job control, background programs ignore the interrupt that end
 xcrun simctl io "$sim" recordVideo --codec h264 --force build/out/tour.mp4 >/dev/null 2>&1 & video=$!
 set +m
 status=0
-xcode test-without-building -resultBundlePath build/tour.xcresult -parallel-testing-enabled NO >build/test.log 2>&1 || status=$?
+: >build/test.log
+for look in light dark; do
+  # From here, because switching from inside a test leaves the simulator light.
+  xcrun simctl ui "$sim" appearance $look
+  [ $look = dark ] && only=testDarkMode || only=testTour
+  xcode test-without-building -only-testing "SimpleTaxUITests/TourTests/$only" -resultBundlePath build/$look.xcresult \
+    -parallel-testing-enabled NO >>build/test.log 2>&1 || status=$?
+done
 grep -E "error:|^Test Case.*(passed|failed)" build/test.log || true
 kill -INT $video 2>/dev/null || true
 for _ in $(seq 20); do kill -0 $video 2>/dev/null || break; sleep 1; done
 kill -9 $video 2>/dev/null || true
 
 # Attachments get random file names; the manifest has the real ones.
-xcrun xcresulttool export attachments --path build/tour.xcresult --output-path build/shots >/dev/null
-jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' build/shots/manifest.json |
-  while IFS=$'\t' read -r file name; do
-    case $file in *.png) cp "build/shots/$file" "build/out/${name%%_*}.png";; esac
-  done
+for look in light dark; do
+  xcrun xcresulttool export attachments --path build/$look.xcresult --output-path build/shots/$look >/dev/null
+  jq -r '.[].attachments[] | [.exportedFileName, .suggestedHumanReadableName] | @tsv' build/shots/$look/manifest.json |
+    while IFS=$'\t' read -r file name; do
+      case $file in *.png) cp "build/shots/$look/$file" "build/out/${name%%_*}.png";; esac
+    done
+done
 # Leave it open, for anyone looking at this Mac's screen.
 xcrun simctl launch "$sim" ng.simpletax.app -demo >/dev/null || true
 ls build/out

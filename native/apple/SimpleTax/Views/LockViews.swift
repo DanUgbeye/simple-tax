@@ -102,13 +102,13 @@ struct Keypad: View {
         switch k {
         case "": Color.clear.frame(width: 78, height: 78)
         case "⌫":
-            Button(action: onDelete) { Image(systemName: "delete.left").font(.title2).frame(width: 78, height: 78) }
+            Button(action: onDelete) { Image(systemName: "delete.left").font(.title2).foregroundStyle(Color.primary).frame(width: 78, height: 78) }
                 .accessibilityLabel("Delete")
         default:
             Button { onDigit(k) } label: {
                 VStack(spacing: 0) {
-                    Text(k).font(.system(size: 32))
-                    if let l = letters[k] { Text(l).font(.system(size: 10, weight: .semibold)).tracking(1.5).foregroundStyle(.secondary) }
+                    Text(k).font(.system(size: 32)).foregroundStyle(Color.primary)
+                    if let l = letters[k] { Text(l).font(.system(size: 10, weight: .semibold)).tracking(1.5).foregroundStyle(Color(.secondaryLabel)) }
                 }
                 .frame(width: 78, height: 78)
                 .background(Color(.secondarySystemFill), in: Circle())
